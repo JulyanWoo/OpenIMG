@@ -91,6 +91,7 @@ public partial class App : System.Windows.Application
                 services.AddSingleton<Phase4E2LiveRestorationService>();
                 services.AddSingleton<Phase4FLimitedArchivePilotService>();
                 services.AddSingleton<Phase4GUnseenPilotService>();
+                services.AddSingleton<Phase4G1MultiviewService>();
                 services.AddSingleton<Phase4F1PreflightService>();
                 services.AddSingleton<Phase4F1TargetedRecoveryService>();
                 services.AddSingleton<Phase4F3PreflightService>();
@@ -518,6 +519,31 @@ public partial class App : System.Windows.Application
                 {
                     await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                         System.Windows.Application.Current.Shutdown());
+                }
+            });
+        }
+        else if (e.Args.Contains("--phase4g1-multiview"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G1MultiviewService>();
+                Log.Information("Phase 4G.1 multi-view experiment detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60))
+                    await Task.Delay(1000);
+                try
+                {
+                    await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.1] {Status}", msg));
+                    Log.Information("Phase 4G.1 multi-view experiment completed.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Phase 4G.1 multi-view experiment stopped: {Msg}", ex.Message);
+                }
+                finally
+                {
+                    await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown());
                 }
             });
         }

@@ -220,6 +220,71 @@ public class GeminiWebProvider : IImageAiProvider
         return downloadedPath;
     }
 
+    public async Task<string> GenerateRestorationMultiViewScopedAsync(
+        IReadOnlyList<string> imagePaths,
+        string restorationPrompt,
+        string tempDownloadDirectory,
+        GenerationOwnershipContext context,
+        CancellationToken cancellationToken = default)
+    {
+        if (imagePaths is null || imagePaths.Count is < 2 or > 3)
+            throw new ArgumentException("Multi-view restoration requires two or three original images.", nameof(imagePaths));
+        if (imagePaths.Any(path => !File.Exists(path)))
+            throw new FileNotFoundException("One or more multi-view source images do not exist.");
+
+        using var browserLock = await _client.AcquireBrowserLockAsync(cancellationToken);
+        _logger.LogInformation("[{OpId}] Requesting multi-view restoration from Gemini with {Count} original views", context.GenerationOperationId, imagePaths.Count);
+        if (!await _client.StartNewChatAsync(cancellationToken))
+            throw new InvalidOperationException("[GenerationOwnership] Multi-view fresh chat did not reach a ready composer.");
+
+        var preAttachCount = await _client.GetAttachmentCountAsync(cancellationToken);
+        context.AttachmentCountBeforeUpload = preAttachCount;
+        context.FreshChatConfirmed = preAttachCount == 0;
+        if (preAttachCount != 0)
+            throw new InvalidOperationException($"[GenerationOwnership] Multi-view fresh chat had {preAttachCount} attachments before upload.");
+
+        context.ExistingAssistantResponseCount = await _client.GetAssistantResponseCountAsync(cancellationToken);
+        context.ExistingGeneratedImageCount = await _client.GetGeneratedImageCountAsync(cancellationToken);
+        await _client.UploadImagesAsync(imagePaths, cancellationToken);
+        var waitStart = DateTime.UtcNow;
+        var postAttachCount = 0;
+        while (DateTime.UtcNow - waitStart < TimeSpan.FromSeconds(10))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            postAttachCount = await _client.GetAttachmentCountAsync(cancellationToken);
+            if (postAttachCount >= imagePaths.Count) break;
+            await Task.Delay(500, cancellationToken);
+        }
+        context.AttachmentCountAfterUpload = postAttachCount;
+        context.ObservedAttachmentChips = await _client.GetAttachmentChipsAsync(cancellationToken);
+        if (postAttachCount != imagePaths.Count)
+            throw new InvalidOperationException($"[GenerationOwnership] Expected {imagePaths.Count} multi-view attachments, observed {postAttachCount}.");
+
+        context.PromptSentAt = DateTimeOffset.UtcNow;
+        await _client.SendPromptAsync(restorationPrompt, cancellationToken);
+        var timeout = TimeSpan.FromSeconds(_options.ResponseTimeoutSeconds);
+        if (!await _client.WaitForScopedGeneratedImageAsync(context.ExistingAssistantResponseCount, context.ExistingGeneratedImageCount, timeout, cancellationToken))
+            throw new TimeoutException($"[{context.GenerationOperationId}] Timed out waiting for multi-view restoration.");
+
+        context.NewResponseDetected = await _client.GetAssistantResponseCountAsync(cancellationToken) > context.ExistingAssistantResponseCount;
+        context.NewGeneratedImageDetected = await _client.GetGeneratedImageCountAsync(cancellationToken) > context.ExistingGeneratedImageCount;
+        context.GeneratedImageCreatedAfterPrompt = true;
+        if (!context.NewResponseDetected || !context.NewGeneratedImageDetected)
+            throw new InvalidOperationException($"[{context.GenerationOperationId}] Multi-view generation ownership invariant failed.");
+
+        var opTempDir = Path.Combine(tempDownloadDirectory, context.GenerationOperationId);
+        Directory.CreateDirectory(opTempDir);
+        var target = Path.Combine(opTempDir, "candidate.png");
+        var downloaded = await _client.DownloadScopedGeneratedImageAsync(context.GenerationOperationId, target,
+            context.ExistingAssistantResponseCount, context.ExistingGeneratedImageCount,
+            TimeSpan.FromSeconds(_options.DownloadTimeoutSeconds), cancellationToken);
+        if (string.IsNullOrWhiteSpace(downloaded) || !File.Exists(downloaded))
+            throw new FileNotFoundException($"[{context.GenerationOperationId}] Multi-view download failed.", target);
+        context.DownloadOwnedByCurrentOperation = true;
+        context.DownloadedTempPath = downloaded;
+        return downloaded;
+    }
+
     public async Task<GeminiValidationReport> ValidateRestorationAsync(
         string originalImagePath,
         string restoredImagePath,
