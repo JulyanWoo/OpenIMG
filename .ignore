@@ -38,6 +38,7 @@ calibration/temp_diag/
 ## User-specified exclusions
 ERROR/
 ERROR
+calibration/
 
 ## OS files
 Thumbs.db
