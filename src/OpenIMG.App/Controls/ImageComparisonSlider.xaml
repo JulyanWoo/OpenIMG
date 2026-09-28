@@ -1,0 +1,92 @@
+<UserControl x:Class="OpenIMG.App.Controls.ImageComparisonSlider"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             mc:Ignorable="d" 
+             d:DesignHeight="450" d:DesignWidth="800"
+             SizeChanged="OnSizeChanged"
+             PreviewMouseWheel="OnPreviewMouseWheel"
+             PreviewMouseRightButtonDown="OnPreviewMouseRightButtonDown"
+             PreviewMouseRightButtonUp="OnPreviewMouseRightButtonUp"
+             PreviewMouseMove="OnPreviewMouseMove"
+             MouseDoubleClick="OnMouseDoubleClick">
+    <Grid Background="#0D0E12" ClipToBounds="True">
+        <!-- Before (Original) Image on Bottom -->
+        <Image x:Name="BeforeImage"
+               Source="{Binding OriginalImageSource, RelativeSource={RelativeSource AncestorType=UserControl}}"
+               Stretch="Uniform"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               RenderTransformOrigin="0.5,0.5">
+            <Image.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="BeforeScale" ScaleX="1" ScaleY="1" />
+                    <TranslateTransform x:Name="BeforeTranslate" />
+                </TransformGroup>
+            </Image.RenderTransform>
+        </Image>
+
+        <!-- After (Restored) Image with Clipping Geometry -->
+        <Grid x:Name="AfterContainer">
+            <Grid.Clip>
+                <RectangleGeometry x:Name="ClipGeometry" />
+            </Grid.Clip>
+            <Image x:Name="AfterImage"
+                   Source="{Binding RestoredImageSource, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   RenderTransformOrigin="0.5,0.5">
+                <Image.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="AfterScale" ScaleX="1" ScaleY="1" />
+                        <TranslateTransform x:Name="AfterTranslate" />
+                    </TransformGroup>
+                </Image.RenderTransform>
+            </Image>
+        </Grid>
+
+        <!-- Vertical Divider Line -->
+        <Canvas x:Name="DividerCanvas">
+            <Line x:Name="DividerLine"
+                  Y1="0"
+                  Y2="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Grid}}"
+                  Stroke="#3B82F6"
+                  StrokeThickness="2" />
+
+            <!-- Draggable Handle Thumb -->
+            <Border x:Name="HandleThumb"
+                    Width="32" Height="32"
+                    CornerRadius="16"
+                    Background="#1E222B"
+                    BorderBrush="#3B82F6"
+                    BorderThickness="2"
+                    Cursor="SizeWE"
+                    MouseLeftButtonDown="OnThumbMouseDown"
+                    MouseLeftButtonUp="OnThumbMouseUp"
+                    MouseMove="OnThumbMouseMove">
+                <TextBlock Text="↔" Foreground="#FFFFFF"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           FontSize="14" FontWeight="Bold" />
+            </Border>
+        </Canvas>
+
+        <!-- Watermark Badges -->
+        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Background="#CC0F1115" CornerRadius="4" Margin="16" Padding="8,4">
+            <TextBlock Text="ORIGINAL (SOURCE)" Foreground="#9CA3AF" FontSize="11" FontWeight="Bold" />
+        </Border>
+
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Background="#CC0F1115" CornerRadius="4" Margin="16" Padding="8,4">
+            <TextBlock Text="RESTORED" Foreground="#3B82F6" FontSize="11" FontWeight="Bold" />
+        </Border>
+
+        <Border HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#CC0F1115" CornerRadius="4" Margin="16" Padding="8,4">
+            <TextBlock x:Name="ZoomHint" Text="100% · Wheel zoom · Right-drag pan · Double-click reset"
+                       Foreground="#D1D5DB" FontSize="10" />
+        </Border>
+    </Grid>
+</UserControl>
