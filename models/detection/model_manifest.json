@@ -1,0 +1,13 @@
+{
+  "ModelName": "yolo11n",
+  "ModelVersion": "8.3.0",
+  "ModelSha256": "634279B40C07C6391472C51AD45B81EBC48706A9A1FE72DD3396322ACD0C053B",
+  "InputSize": "640x640",
+  "ExecutionProvider": "CPUExecutionProvider",
+  "Precision": "FP32",
+  "ClassesFile": "classes.json",
+  "ModelFile": "yolo11n.onnx",
+  "Source": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.onnx",
+  "License": "AGPL-3.0",
+  "RuntimeLicense": "MIT (Microsoft.ML.OnnxRuntime)"
+}
