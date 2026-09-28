@@ -17,6 +17,7 @@ public sealed class SharedFurnitureIdentityContract
     public List<SharedIdentityProperty> Properties { get; set; } = [];
     public List<string> SupportingViews { get; set; } = [];
     public List<string> ConflictingObservations { get; set; } = [];
+    public List<SharedMaterialAssignment> SharedMaterialAssignments { get; set; } = [];
     public double ContractConfidence { get; set; }
 }
 

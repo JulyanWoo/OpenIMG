@@ -92,6 +92,7 @@ public partial class App : System.Windows.Application
                 services.AddSingleton<Phase4FLimitedArchivePilotService>();
                 services.AddSingleton<Phase4GUnseenPilotService>();
                 services.AddSingleton<Phase4G1MultiviewService>();
+                services.AddSingleton<Phase4G2ScopedReferenceService>();
                 services.AddSingleton<Phase4F1PreflightService>();
                 services.AddSingleton<Phase4F1TargetedRecoveryService>();
                 services.AddSingleton<Phase4F3PreflightService>();
@@ -545,6 +546,118 @@ public partial class App : System.Windows.Application
                 {
                     await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown());
                 }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-scoped-reference"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 scoped reference experiment detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2] {Status}", msg)); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-scope-hardening-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 scope-hardening rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 rerun] {Status}", msg), outputDirectoryName: "phase4g2-scope-hardening-rerun"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 scope-hardening rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-primary-color-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 primary-color rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 color] {Status}", msg), outputDirectoryName: "phase4g2-primary-color-rerun"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 primary-color rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-identity-crop-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 identity-crop rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 crop] {Status}", msg), outputDirectoryName: "phase4g2-identity-crop-rerun"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 identity-crop rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-strong-crop-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 strong identity-crop rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 strong crop] {Status}", msg), outputDirectoryName: "phase4g2-strong-crop-rerun"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 strong identity-crop rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-material-swatch-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 material-swatch rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 material swatch] {Status}", msg), outputDirectoryName: "phase4g2-material-swatch-rerun"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 material-swatch rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-material-swatch-rerun2"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 material-swatch rerun2 detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 material swatch 2] {Status}", msg), outputDirectoryName: "phase4g2-material-swatch-rerun2"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 material-swatch rerun2 stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
+            });
+        }
+        else if (e.Args.Contains("--phase4g2-final-rerun"))
+        {
+            _ = Task.Run(async () =>
+            {
+                var vm = _host.Services.GetRequiredService<MainViewModel>();
+                var service = _host.Services.GetRequiredService<Phase4G2ScopedReferenceService>();
+                Log.Information("Phase 4G.2 final transport rerun detected. Waiting for Gemini readiness...");
+                var startWait = DateTime.UtcNow;
+                while (!vm.IsGeminiReady && DateTime.UtcNow - startWait < TimeSpan.FromSeconds(60)) await Task.Delay(1000);
+                try { await service.ExecuteAsync(FindRepoRoot(), msg => Log.Information("[Phase 4G.2 final] {Status}", msg), outputDirectoryName: "phase4g2-final-rerun2"); }
+                catch (Exception ex) { Log.Error(ex, "Phase 4G.2 final rerun stopped: {Msg}", ex.Message); }
+                finally { await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Application.Current.Shutdown()); }
             });
         }
         else if (e.Args.Contains("--phase4f2-general-authority-pilot"))

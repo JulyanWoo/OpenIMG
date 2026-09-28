@@ -280,6 +280,11 @@ The JSON must follow this exact schema:
             sb.AppendLine("- The final image should look like a much better, professional modern photograph of the exact same real furniture installation.");
             sb.AppendLine("- The improvement should be immediately noticeable side-by-side with the original.");
             sb.AppendLine("- Do not return a nearly unchanged copy when the source has blur, haze, low contrast, poor white balance, or weak color.");
+            if ((options?.SceneCleanupMode ?? SceneCleanupMode.SafeTemporaryOnly) == SceneCleanupMode.SafeTemporaryOnly)
+            {
+                sb.AppendLine("- SAFE TEMPORARY CLEANUP: Remove only clearly detached temporary scene clutter such as loose bags, tools, paint trays, packaging, bottles, rags, or construction debris when it is visibly separate from furniture and architecture.");
+                sb.AppendLine("- Preserve permanent walls, floors, switches, outlets, countertops, sinks, appliances, installed hardware, furniture, and any object whose status is uncertain. Never reconstruct hidden furniture after cleanup.");
+            }
             sb.AppendLine();
             sb.AppendLine("STRONG PHOTOGRAPHIC QUALITY IMPROVEMENTS REQUIRED:");
             sb.AppendLine("- Sharpening & Clarity: Strongly improve perceived sharpness, optical clarity, tonal separation, and edge definition. Recover blur/haze without halos. For blurry/hazy scenes, recover macro clarity and contrast—do NOT invent unsupported micro-detail (screws, seams, textures, hardware, or panel lines).");

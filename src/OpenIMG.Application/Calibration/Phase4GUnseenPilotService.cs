@@ -124,12 +124,13 @@ public sealed class Phase4GUnseenPilotService
         }
 
         var unseen = new List<string>();
+        var selectedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in Directory.EnumerateFiles(archiveRoot, "*.*", SearchOption.AllDirectories)
                      .Where(x => new[] { ".jpg", ".jpeg", ".png" }.Contains(Path.GetExtension(x), StringComparer.OrdinalIgnoreCase))
                      .OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
         {
             var hash = await Sha256Async(path, cancellationToken);
-            if (!historicalHashes.Contains(hash))
+            if (!historicalHashes.Contains(hash) && selectedHashes.Add(hash))
                 unseen.Add(path);
         }
         return unseen.Take(20).ToList();

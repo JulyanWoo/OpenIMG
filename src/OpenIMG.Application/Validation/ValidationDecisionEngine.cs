@@ -29,6 +29,27 @@ public class ValidationDecisionEngine
         if (report.RegistrationModel == RegistrationModel.None ||
             report.RegistrationConfidence < _options.MinImageRegistrationConfidence)
         {
+            // Registration uncertainty must not hide a physical violation that
+            // was already measured by the local validator.  Preserve critical
+            // report evidence before the conservative early return so a remote
+            // PASS cannot turn an unsafe candidate into Accepted.
+            foreach (var critical in report.Evidences.Where(e => !e.Passed && e.Severity == ValidationSeverity.Critical))
+            {
+                evaluatedEvidences.Add(critical);
+            }
+
+            if (evaluatedEvidences.Count > 0)
+            {
+                explanation = new DecisionExplanation(
+                    evaluatedEvidences.Select(e => e.Message).Distinct().ToList(),
+                    new List<string> { $"Registration failed or confidence too low ({report.RegistrationConfidence:P1} < {_options.MinImageRegistrationConfidence:P1})." },
+                    new List<string>());
+                // Keep the Barrier 3 route reviewable so the normal policy can
+                // still invoke comparative validation, but the preserved
+                // critical evidence will block any remote PASS in CombineDecisions.
+                return ValidationDecision.NeedsReview;
+            }
+
             evaluatedEvidences.Add(new ValidationEvidence
             {
                 Category = ValidationEvidenceCategory.Registration,
