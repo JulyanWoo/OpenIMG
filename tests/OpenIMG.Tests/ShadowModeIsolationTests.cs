@@ -81,6 +81,12 @@ public class ShadowModeIsolationTests
             return Task.FromResult(dest);
         }
 
+        public Task<string> GenerateRestorationMultiViewScopedAsync(IReadOnlyList<string> imagePaths, string restorationPrompt, string tempDownloadDirectory, GenerationOwnershipContext context, CancellationToken cancellationToken = default)
+        {
+            if (imagePaths.Count == 0) throw new ArgumentException("At least one image is required.", nameof(imagePaths));
+            return GenerateRestorationScopedAsync(imagePaths[0], restorationPrompt, tempDownloadDirectory, context, cancellationToken);
+        }
+
         public Task<GeminiValidationReport> ValidateRestorationAsync(string originalImagePath, string restoredImagePath, string validationPrompt, CancellationToken cancellationToken = default) =>
             Task.FromResult(new GeminiValidationReport { Decision = "PASS", FurnitureDecision = "PASS", Notes = "Faithful baseline restoration" });
     }
