@@ -82,6 +82,10 @@ public sealed record GptAttachmentUploadSpikeResult
     public bool ReadinessPassed { get; init; }
     public int? InitialAttachmentCount { get; init; }
     public bool AttachmentUiActivated { get; init; }
+    public bool UploadMenuAlreadyOpen { get; init; }
+    public bool UploadMenuChoiceObserved { get; init; }
+    public bool UploadMenuChoiceClicked { get; init; }
+    public bool NativeFileChooserObserved { get; init; }
     public IReadOnlyList<GptAttachmentButtonDiagnostic> AttachmentButtonCandidates { get; init; } = [];
     public int FileInputCountBefore { get; init; }
     public int FileInputCountAfter { get; init; }
@@ -220,6 +224,9 @@ public sealed record GptCurrentResponseImageResult
 
 public sealed record GptAttachmentButtonDiagnostic
 {
+    public string? ElementToken { get; init; }
+    public bool InMenu { get; init; }
+    public bool InComposerForm { get; init; }
     public int Index { get; init; }
     public string Tag { get; init; } = "";
     public string? Role { get; init; }
@@ -234,6 +241,9 @@ public sealed record GptAttachmentButtonDiagnostic
 
 public sealed record GptFileInputDiagnostic
 {
+    public string? ElementToken { get; init; }
+    public bool InComposerForm { get; init; }
+    public bool Directory { get; init; }
     public int Index { get; init; }
     public string? Accept { get; init; }
     public bool Multiple { get; init; }

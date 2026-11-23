@@ -3,69 +3,88 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         xmlns:controls="clr-namespace:OpenIMG.App.Controls"
+        xmlns:helpers="clr-namespace:OpenIMG.App.Helpers"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="OpenIMG — Restauración de fotografías de muebles"
-        Height="940" Width="1640" MinHeight="720" MinWidth="1180"
-        WindowStartupLocation="CenterScreen"
-        Background="#0B0E13" Foreground="#F3F4F6">
+        Height="940" Width="1680" MinHeight="720" MinWidth="1180"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" FontFamily="Segoe UI"
+        Background="#09111B" Foreground="#F3F4F6">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="66" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
     <Window.Resources>
-        <ResourceDictionary Source="/Themes/DarkTheme.xaml" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/OpenIMG.App;component/Themes/DarkTheme.xaml" />
+                <ResourceDictionary Source="/OpenIMG.App;component/Themes/WorkspaceTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <helpers:FilterSelectionConverter x:Key="FilterSelection" />
+            <Style TargetType="Button" BasedOn="{StaticResource WorkspaceButton}" />
+            <ContextMenu x:Key="PhotoActionsMenu" x:Shared="False">
+                <MenuItem Header="Abrir revisión" Click="OnOpenReviewClicked" />
+                <MenuItem Header="{Binding SelectedActionLabel}" Command="{Binding RetrySelectedCommand}" IsEnabled="{Binding CanRetrySelected}" />
+                <Separator />
+                <MenuItem Header="Actualizar estados y archivos" Command="{Binding RefreshLibrarySafelyCommand}" />
+            </ContextMenu>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Grid>
+    <Grid SizeChanged="OnWorkspaceSizeChanged">
         <Grid.RowDefinitions>
-            <RowDefinition Height="58" />
+            <RowDefinition Height="66" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#121720" BorderBrush="#28313F" BorderThickness="0,0,0,1" Padding="18,0">
-            <DockPanel LastChildFill="True">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
+        <Border Grid.Row="0" Background="#0B131E" BorderBrush="#223349" BorderThickness="0,0,0,1" Padding="18,0,4,0">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="280" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="25" Foreground="#C4E5FF" Margin="0,0,16,0" VerticalAlignment="Center" />
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="OpenIMG" FontWeight="Bold" FontSize="15" Foreground="White" />
-                            <TextBlock Text="{Binding ReleaseVersion, StringFormat='v{0}'}" FontSize="11" Foreground="#8F9BAD" VerticalAlignment="Center" Margin="7,1,0,0" />
+                            <TextBlock Text="OpenIMG" FontWeight="Bold" FontSize="18" Foreground="#F4F8FF" />
+                            <TextBlock Text="{Binding ReleaseVersion, StringFormat='v{0}'}" FontSize="11" Foreground="#AABFD5" VerticalAlignment="Center" Margin="8,2,0,0" />
                         </StackPanel>
-                        <TextBlock Text="Restauración fotográfica conservadora" FontSize="11" Foreground="#8F9BAD" Margin="0,2,0,0" />
+                        <TextBlock Text="Restauración fotográfica conservadora" FontSize="12" Foreground="#AABFD5" Margin="0,3,0,0" />
                     </StackPanel>
-                    <Border Background="#2B3442" Width="1" Height="24" Margin="18,0" />
-                    <TextBlock Text="{Binding CurrentProject.Name, TargetNullValue='Biblioteca local'}"
-                               FontSize="12" Foreground="#CDD5E1" VerticalAlignment="Center" />
                 </StackPanel>
-
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Border Background="#1B222D" CornerRadius="16" Padding="10,6" Margin="0,0,10,0"
-                            BorderBrush="#303B4A" BorderThickness="1">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Border Background="#15283F" CornerRadius="11" Padding="15,12" BorderBrush="#25496C" BorderThickness="0,0,0,2">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center">
-                                <Ellipse.Style>
-                                    <Style TargetType="Ellipse">
-                                        <Setter Property="Fill" Value="#F59E0B" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsGptReady}" Value="True">
-                                                <Setter Property="Fill" Value="#34D399" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Ellipse.Style>
-                            </Ellipse>
-                            <TextBlock Text="{Binding GptStatusText}" FontSize="11" Foreground="#D6DCE6" VerticalAlignment="Center" />
+                            <TextBlock Text="&#xE8F1;" Style="{StaticResource WorkspaceIcon}" Foreground="#359BFF" Margin="0,0,9,0" />
+                            <TextBlock Text="Mi biblioteca" FontWeight="SemiBold" Foreground="#55ABFF" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
-                    <Button Content="GPT Web" Command="{Binding ToggleBrowserCommand}" Margin="0,0,8,0" Padding="12,7" />
-                    <Button Content="Ajustes" Click="OnOpenSettingsClicked" Padding="12,7" />
+                    <Button Click="OnOpenSettingsClicked" Margin="12,0,0,0" Background="Transparent" BorderThickness="0">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource WorkspaceIcon}" Margin="0,0,9,0" /><TextBlock Text="Ajustes" VerticalAlignment="Center" /></StackPanel>
+                    </Button>
                 </StackPanel>
-            </DockPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Border Background="#111E2D" CornerRadius="18" Padding="12,9" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="#F59E0B" /><Style.Triggers><DataTrigger Binding="{Binding IsGptReady}" Value="True"><Setter Property="Fill" Value="#20C997" /></DataTrigger></Style.Triggers></Style></Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding GptStatusText}" FontSize="11" Foreground="#E7EFFB" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Content="GPT Web" Command="{Binding ToggleBrowserCommand}" Margin="0,0,9,0" Padding="14,9" />
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimizeClicked" AutomationProperties.Name="Minimizar ventana" ToolTip="Minimizar"><TextBlock Text="&#xE921;" Style="{StaticResource WorkspaceIcon}" FontSize="12" /></Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMaximizeClicked" AutomationProperties.Name="Maximizar o restaurar ventana" ToolTip="Maximizar o restaurar"><TextBlock Text="&#xE922;" Style="{StaticResource WorkspaceIcon}" FontSize="12" /></Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnCloseClicked" AutomationProperties.Name="Cerrar OpenIMG" ToolTip="Cerrar"><TextBlock Text="&#xE8BB;" Style="{StaticResource WorkspaceIcon}" FontSize="12" /></Button>
+                </StackPanel>
+            </Grid>
         </Border>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="292" MinWidth="245" MaxWidth="360" />
+                <ColumnDefinition Width="318" MinWidth="280" MaxWidth="360" />
                 <ColumnDefinition Width="*" MinWidth="440" />
                 <ColumnDefinition x:Name="BrowserColumn" Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="#11161E" BorderBrush="#28313F" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Background="#0E1825" BorderBrush="#22364C" BorderThickness="0,0,1,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -74,45 +93,45 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Padding="16,16,16,13" BorderBrush="#252E3A" BorderThickness="0,0,0,1">
+                    <Border Grid.Row="0" Padding="18,18,18,16" BorderBrush="#1E334B" BorderThickness="0,0,0,1">
                         <StackPanel>
-                            <TextBlock Text="BIBLIOTECA" FontSize="11" FontWeight="Bold" Foreground="#7F8CA0" Margin="1,0,0,10" />
-                            <Button Content="＋   Importar fotos" Style="{StaticResource AccentButton}"
-                                    Command="{Binding ImportFolderCommand}" HorizontalAlignment="Stretch" Height="40" />
-                            <TextBlock Text="{Binding CurrentProject.SourceDirectory, TargetNullValue='Selecciona una carpeta para importar'}"
-                                       Foreground="#8793A5" FontSize="11" TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding CurrentProject.SourceDirectory}" Margin="2,9,2,0" />
+                            <TextBlock Text="BIBLIOTECA" FontSize="11" FontWeight="Bold" Foreground="#9CC7E7" Margin="1,0,0,10" />
+                            <Button Content="＋   Importar fotos" Style="{StaticResource WorkspaceAccentButton}"
+                                    Command="{Binding ImportFolderCommand}" ToolTip="{Binding CurrentProject.SourceDirectory}" HorizontalAlignment="Stretch" Height="42" />
+
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Row="1" Padding="12,10" BorderBrush="#252E3A" BorderThickness="0,0,0,1">
+                    <Border Grid.Row="1" Padding="18,15,10,12" BorderBrush="#1E334B" BorderThickness="0,0,0,1">
                         <StackPanel>
-                            <TextBlock Text="VISTAS" FontSize="11" FontWeight="Bold" Foreground="#7F8CA0" Margin="2,0,0,7" />
-                            <TextBlock Text="Buscar por nombre" FontSize="11" Foreground="#A6B0BF" Margin="2,0,0,4" />
+                            <TextBlock Text="VISTAS" FontSize="11" FontWeight="Bold" Foreground="#9CC7E7" Margin="2,0,0,7" />
+
                             <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=250}"
-                                     Padding="7,5" Margin="0,0,0,7" ToolTip="Combina la búsqueda con cualquier filtro." />
-                            <WrapPanel>
-                                <Button Content="{Binding TotalCount}" ContentStringFormat="Todas  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="All" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding PendingCount}" ContentStringFormat="Pendientes  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Pending" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding ProcessingCount}" ContentStringFormat="En curso  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Processing" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding ReviewCount}" ContentStringFormat="Revisión  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Review" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding AcceptedCount}" ContentStringFormat="Aceptadas  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Accepted" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding FailedCount}" ContentStringFormat="Fallidas  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Failed" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding MissingResultCount}" ContentStringFormat="Sin resultado  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Missing" Margin="0,2,5,2" Padding="9,5" FontSize="11" ToolTip="El último intento terminó sin un archivo de resultado disponible." />
-                                <Button Content="{Binding RecoverableCount}" ContentStringFormat="Recuperables  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Recoverable" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding ManualRecoveryCount}" ContentStringFormat="Sin enlace  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Manual" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                                <Button Content="{Binding SavedResultCount}" ContentStringFormat="Con resultado  {0}" Command="{Binding SetFilterCommand}"
-                                        CommandParameter="Saved" Margin="0,2,5,2" Padding="9,5" FontSize="11" />
-                            </WrapPanel>
+                                     Style="{StaticResource WorkspaceSearchBox}" Margin="0,4,8,12" AutomationProperties.Name="Buscar fotografías por nombre" ToolTip="Combina la búsqueda con cualquier filtro." />
+                            <ScrollViewer x:Name="FilterScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <UniformGrid Columns="2">
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding TotalCount}" ContentStringFormat="Todas  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="All" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=All, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding PendingCount}" ContentStringFormat="Pendientes  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Pending" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Pending, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding ProcessingCount}" ContentStringFormat="En curso  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Processing" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Processing, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding ReviewCount}" ContentStringFormat="Revisión  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Review" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Review, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding AcceptedCount}" ContentStringFormat="Aceptadas  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Accepted" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Accepted, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding FailedCount}" ContentStringFormat="Fallidas  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Failed" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Failed, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding MissingResultCount}" ContentStringFormat="Sin resultado  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Missing" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Missing, Mode=OneWay}" ToolTip="El último intento terminó sin un archivo de resultado disponible." />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding RecoverableCount}" ContentStringFormat="Recuperables  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Recoverable" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Recoverable, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding ManualRecoveryCount}" ContentStringFormat="Sin enlace  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Manual" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Manual, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource LibraryFilterChip}" GroupName="LibraryFilter" Content="{Binding SavedResultCount}" ContentStringFormat="Con resultado  {0}" Command="{Binding SetFilterCommand}"
+                                        CommandParameter="Saved" IsChecked="{Binding SelectedFilter, Converter={StaticResource FilterSelection}, ConverterParameter=Saved, Mode=OneWay}" />
+                            </UniformGrid>
+                            </ScrollViewer>
                         </StackPanel>
                     </Border>
 
@@ -122,8 +141,8 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="15,13,13,7">
-                            <TextBlock Text="{Binding SelectedFilterLabel}" FontSize="11" FontWeight="Bold" Foreground="#7F8CA0" />
-                            <TextBlock Text="{Binding FilteredAssets.Count, StringFormat=' {0}'}" FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SelectedFilterLabel}" FontSize="11" FontWeight="Bold" Foreground="#9CC7E7" />
+                            <TextBlock Text="{Binding FilteredAssets.Count, StringFormat=' ({0})'}" FontSize="11" Foreground="#64748B" />
                         </DockPanel>
                         <ListBox Grid.Row="1" Background="Transparent" BorderThickness="0"
                                  ItemsSource="{Binding FilteredAssets}"
@@ -133,8 +152,8 @@
                                  VirtualizingPanel.VirtualizationMode="Recycling">
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
-                                    <Setter Property="Padding" Value="8" />
-                                    <Setter Property="Margin" Value="7,2" />
+                                    <Setter Property="Padding" Value="12,8" />
+                                    <Setter Property="Margin" Value="10,3" />
                                     <Setter Property="Background" Value="#151B24" />
                                     <Setter Property="BorderBrush" Value="#202A37" />
                                     <Setter Property="BorderThickness" Value="1" />
@@ -145,13 +164,13 @@
                                                 <Border Background="{TemplateBinding Background}"
                                                         BorderBrush="{TemplateBinding BorderBrush}"
                                                         BorderThickness="{TemplateBinding BorderThickness}"
-                                                        CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                                        CornerRadius="10" Padding="{TemplateBinding Padding}">
                                                     <ContentPresenter />
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsSelected" Value="True">
-                                                        <Setter Property="Background" Value="#1C2A40" />
-                                                        <Setter Property="BorderBrush" Value="#3478E5" />
+                                                        <Setter Property="Background" Value="#16324D" />
+                                                        <Setter Property="BorderBrush" Value="#2688FB" />
                                                     </Trigger>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter Property="Background" Value="#1B2330" />
@@ -166,34 +185,40 @@
                                 <DataTemplate>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62" />
+                                            <ColumnDefinition Width="64" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="28" />
                                         </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Width="54" Height="60" Background="#0B0F15"
+                                        <Border Grid.Column="0" Width="64" Height="64" Background="#0B0F15"
                                                 CornerRadius="6" BorderBrush="#313B49" BorderThickness="1">
                                             <Image Source="{Binding ThumbnailPath}" Stretch="UniformToFill" />
                                         </Border>
-                                        <StackPanel Grid.Column="1" Margin="10,1,0,0" VerticalAlignment="Center">
+                                        <StackPanel Grid.Column="1" Margin="11,1,0,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" FontSize="12"
                                                        Foreground="#EEF2F7" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding DimensionsText}" FontSize="11" Foreground="#94A3B8" Margin="0,3,0,6" />
+                                            <TextBlock Text="{Binding DimensionsText}" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,4" />
                                             <StackPanel Orientation="Horizontal">
-                                                <Border Background="{Binding StatusBadgeColor}" CornerRadius="4" Padding="7,3" Margin="0,0,6,0">
+                                                <Border Background="{Binding StatusBadgeColor}" CornerRadius="4" Padding="6,2" Margin="0,0,6,0">
                                                     <TextBlock Text="{Binding StatusLabel}" ToolTip="{Binding ResultHint}" Foreground="White" FontSize="11" FontWeight="Bold" />
                                                 </Border>
                                                 <TextBlock Text="{Binding AttemptCount, StringFormat='Intentos: {0}'}"
                                                            FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock Text="{Binding ResultHint}" ToolTip="{Binding ResultHint}" FontSize="11"
-                                                       Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" />
+                                                       Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                                         </StackPanel>
+                                        <Button Grid.Column="2" VerticalAlignment="Top" Margin="3,0,0,0" Padding="0" MinHeight="26" Height="26"
+                                                Click="OnPhotoActionsClicked" ContextMenu="{StaticResource PhotoActionsMenu}" Background="Transparent" BorderThickness="0"
+                                                ToolTip="Acciones de esta fotografía" AutomationProperties.Name="Acciones de fotografía">
+                                            <TextBlock Text="&#xE712;" Style="{StaticResource WorkspaceIcon}" FontSize="15" />
+                                        </Button>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </Grid>
 
-                    <Border Grid.Row="3" Background="#151B24" BorderBrush="#28313F" BorderThickness="0,1,0,0" Padding="14,10">
+                    <Border Grid.Row="3" Background="#101D2D" BorderBrush="#22364C" BorderThickness="0,1,0,0" Padding="14,10">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="7" Height="7" Fill="#34D399" Margin="0,0,8,0" VerticalAlignment="Center" />
                             <TextBlock Text="Originales protegidos" FontSize="11" Foreground="#A6B0BF" />
@@ -202,19 +227,23 @@
                 </Grid>
             </Border>
 
-            <Grid Grid.Column="1" Background="#0B0E13">
+            <Grid Grid.Column="1" Background="#09111B">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="70" />
+                    <RowDefinition Height="82" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Border Grid.Row="0" Background="#11161E" BorderBrush="#28313F" BorderThickness="0,0,0,1" Padding="20,0">
+                <Border Grid.Row="0" Background="#0E1825" BorderBrush="#22364C" BorderThickness="0,0,0,1" Padding="20,0">
                     <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Click="OnPhotoActionsClicked" ContextMenu="{StaticResource PhotoActionsMenu}" Margin="8,0,0,0"
+                                VerticalAlignment="Center" Padding="10" ToolTip="Acciones de la fotografía seleccionada" AutomationProperties.Name="Acciones de fotografía seleccionada">
+                            <TextBlock Text="&#xE712;" Style="{StaticResource WorkspaceIcon}" />
+                        </Button>
                         <Button Content="Abrir revisión" Click="OnOpenReviewClicked" DockPanel.Dock="Right"
                                 VerticalAlignment="Center" Padding="13,8" />
                         <StackPanel VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding SelectedAsset.FileName, TargetNullValue='Selecciona una fotografía'}"
-                                           FontWeight="Bold" FontSize="14" Foreground="#F8FAFC" />
+                                           FontWeight="Bold" FontSize="15" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" MaxWidth="440" />
                                 <Border Background="{Binding SelectedAsset.StatusBadgeColor}" CornerRadius="5"
                                         Padding="7,3" Margin="11,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding SelectedAsset.StatusLabel, TargetNullValue='Sin selección'}"
@@ -229,17 +258,17 @@
                     </DockPanel>
                 </Border>
 
-                <Border Grid.Row="1" Margin="14" Background="#080A0F" CornerRadius="12"
-                        BorderBrush="#252E3A" BorderThickness="1" ClipToBounds="True">
-                    <controls:ImageComparisonSlider OriginalImageSource="{Binding SelectedOriginalBitmap}"
+                <Border Grid.Row="1" Margin="16,16,16,0" Background="#070D14" CornerRadius="12"
+                        BorderBrush="#1E334B" BorderThickness="1" ClipToBounds="True">
+                    <controls:ImageComparisonSlider x:Name="ComparisonViewer" OriginalImageSource="{Binding SelectedOriginalBitmap}"
                                                     RestoredImageSource="{Binding SelectedRestoredBitmap}"
                                                     OriginalStatusText="{Binding OriginalPreviewMessage}"
                                                     RestoredStatusText="{Binding RestoredPreviewMessage}" />
                 </Border>
             </Grid>
 
-            <Border Grid.Column="2" Width="390" MinWidth="330" MaxWidth="520"
-                    Background="#11161E" BorderBrush="#28313F" BorderThickness="1,0,0,0">
+            <Border Grid.Column="2" Width="408" MinWidth="330" MaxWidth="520"
+                    Background="#0E1825" BorderBrush="#22364C" BorderThickness="1,0,0,0">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Visible" />
@@ -252,16 +281,16 @@
                 </Border.Style>
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="58" />
+                        <RowDefinition Height="82" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Border Grid.Row="0" Background="#151B24" BorderBrush="#28313F" BorderThickness="0,0,0,1" Padding="15,0">
+                    <Border Grid.Row="0" Background="#101D2D" BorderBrush="#22364C" BorderThickness="0,0,0,1" Padding="15,0">
                         <DockPanel>
                             <Button Content="Ocultar" DockPanel.Dock="Right" Command="{Binding ToggleBrowserCommand}"
                                     Padding="9,5" FontSize="11" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Background="#1E2D46" CornerRadius="7" Width="30" Height="30" Margin="0,0,10,0">
-                                    <TextBlock Text="✦" Foreground="#8AB4FF" FontSize="16"
+                                <Border Background="#1E2D46" CornerRadius="7" Width="34" Height="36" Margin="0,0,10,0">
+                                    <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" Foreground="#C5E0FF" FontSize="16"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
@@ -271,8 +300,8 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <TabControl x:Name="ProviderTabs" Grid.Row="1" Background="#0B0E13" BorderThickness="0">
-                        <TabItem Header="GPT Web" Background="#151B24" Foreground="#DDE5F0">
+                    <TabControl x:Name="ProviderTabs" Grid.Row="1" Background="#09111B" BorderThickness="0">
+                        <TabItem Header="GPT Web" Background="#101D2D" Foreground="#DDE5F0">
                             <wv2:WebView2 x:Name="GptWebView" />
                         </TabItem>
                     </TabControl>
@@ -280,25 +309,39 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2" Background="#11161E" BorderBrush="#28313F" BorderThickness="0,1,0,0" Padding="14,10">
+        <Border Grid.Row="2" Background="#0E1825" BorderBrush="#22364C" BorderThickness="0,1,0,0" Padding="18,14,18,10">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <WrapPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="{Binding QueuePrimaryActionLabel}" Style="{StaticResource AccentButton}"
+                <DockPanel Grid.Row="0" LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Width="280" Margin="20,0,0,0" VerticalAlignment="Center">
+                    <CheckBox Margin="0,0,0,9" Style="{StaticResource AutomaticCopiesSwitch}"
+                              IsChecked="{Binding AutomaticRetryEnabled, Mode=OneWay}" Command="{Binding ToggleAutomaticRetryCommand}"
+                              ToolTip="Reintenta fallos sin límite con esperas de 15 a 60 segundos. Recupera operaciones ya enviadas sin duplicar prompts. Pausar y cancelar siguen disponibles."
+                              AutomationProperties.Name="Reintento automático sin límite">
+                        <TextBlock Text="{Binding AutomaticRetryLabel}" FontSize="11" />
+                    </CheckBox>
+                    <CheckBox x:Name="AutomaticCopiesToggle"
+                              Style="{StaticResource AutomaticCopiesSwitch}" IsChecked="{Binding AutomaticCopiesEnabled, Mode=OneWay}"
+                              Click="OnAutomaticCopiesToggled" ToolTip="{Binding AutomaticCopiesLabel}" AutomationProperties.Name="Copias automáticas de resultados">
+                        <TextBlock Text="{Binding AutomaticCopiesLabel}" TextTrimming="CharacterEllipsis" FontSize="11" />
+                    </CheckBox>
+                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource WorkspaceAccentButton}"
                             Command="{Binding StartQueueCommand}" IsEnabled="{Binding CanStartQueue}"
                             ToolTip="{Binding QueuePrimaryActionHint}"
-                            Margin="0,0,7,0" Padding="14,9" FontSize="12" />
-                    <Button Content="{Binding PauseResumeLabel}" Command="{Binding ToggleQueuePauseCommand}"
-                            IsEnabled="{Binding CanPauseResumeQueue}" Margin="0,0,7,0" Padding="12,9" />
-                    <Button Content="Cancelar actual" Command="{Binding CancelCurrentCommand}"
+                            Margin="0,0,7,0" Padding="14,9" FontSize="12" ><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE895;" Style="{StaticResource WorkspaceIcon}" FontSize="14" Margin="0,0,9,0" /><TextBlock Text="{Binding QueuePrimaryActionLabel}" VerticalAlignment="Center" /></StackPanel></Button>
+                    <Button Command="{Binding ToggleQueuePauseCommand}"
+                            IsEnabled="{Binding CanPauseResumeQueue}" Margin="0,0,7,0" Padding="12,9" ><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE769;" Style="{StaticResource WorkspaceIcon}" FontSize="14" Margin="0,0,9,0" /><TextBlock Text="{Binding PauseResumeLabel}" VerticalAlignment="Center" /></StackPanel></Button>
+                    <Button Command="{Binding CancelCurrentCommand}"
                             IsEnabled="{Binding CanCancelCurrent}" Margin="0,0,16,0" Padding="12,9"
-                            ToolTip="Cancela la espera local. Si GPT ya recibió el prompt, conserva la operación para recuperación; no cancela la generación remota." />
-                    <Button Content="{Binding SelectedActionLabel}" Command="{Binding RetrySelectedCommand}"
+                            ToolTip="Cancela la espera local. Si GPT ya recibió el prompt, conserva la operación para recuperación; no cancela la generación remota." ><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE711;" Style="{StaticResource WorkspaceIcon}" FontSize="14" Margin="0,0,9,0" /><TextBlock Text="Cancelar actual" VerticalAlignment="Center" /></StackPanel></Button>
+                    <Button Command="{Binding RetrySelectedCommand}"
                             IsEnabled="{Binding CanRetrySelected}" ToolTip="{Binding SelectedActionHint}" Padding="12,9"
-                            Background="#1E293B" BorderBrush="#3B82F6" Foreground="#93C5FD" />
+                            Background="#1E293B" BorderBrush="#3B82F6" Foreground="#93C5FD" ><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" Style="{StaticResource WorkspaceIcon}" FontSize="14" Margin="0,0,9,0" /><TextBlock Text="{Binding SelectedActionLabel}" VerticalAlignment="Center" /></StackPanel></Button>
                     <Menu Margin="8,0,0,0" VerticalAlignment="Center" Background="#1E2633" BorderBrush="#374151" BorderThickness="1">
                         <MenuItem Header="Acciones de biblioteca" Padding="12,9" IsEnabled="{Binding CanUseQuickActions}">
                             <MenuItem Header="Reintentar lista visible…" Tag="Visible" Click="OnRetryGroupClicked" />
@@ -322,7 +365,8 @@
                             </MenuItem>
                         </MenuItem>
                     </Menu>
-                </WrapPanel>
+                    </WrapPanel>
+                </DockPanel>
                 <Grid Grid.Row="1" VerticalAlignment="Center" Margin="0,8,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -330,8 +374,6 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                        <TextBlock Text="{Binding AutomaticCopiesLabel}" ToolTip="{Binding AutomaticCopiesLabel}" FontSize="11" Foreground="#94A3B8"
-                                   DockPanel.Dock="Right" Margin="16,0,0,0" />
                         <StackPanel>
                             <TextBlock Text="{Binding QueuePhaseLabel}" FontSize="12" FontWeight="Bold" Foreground="#60A5FA" />
                             <TextBlock Text="{Binding QueueStatusText}" ToolTip="{Binding QueueStatusText}" FontSize="12" Foreground="#F8FAFC"

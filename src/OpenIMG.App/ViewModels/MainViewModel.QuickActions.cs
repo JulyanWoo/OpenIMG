@@ -30,6 +30,7 @@ public partial class MainViewModel
     };
     public string AutomaticCopiesLabel => _options.AutomaticResultCopyEnabled
         ? "Copias automáticas: " + _options.AutomaticResultCopyDirectory : "Copias automáticas desactivadas";
+    public bool AutomaticCopiesEnabled => _options.AutomaticResultCopyEnabled;
     public string ResultsDirectory => CurrentProject?.OutputDirectory ?? _options.DefaultOutputDirectory;
     partial void OnSearchTextChanged(string value) => ApplyFilter(SelectedFilter);
     partial void OnSelectedFilterChanged(string value) => OnPropertyChanged(nameof(SelectedFilterLabel));
@@ -147,6 +148,7 @@ public partial class MainViewModel
             throw;
         }
         OnPropertyChanged(nameof(AutomaticCopiesLabel));
+        OnPropertyChanged(nameof(AutomaticCopiesEnabled));
         QuickActionMessage = AutomaticCopiesLabel;
     }
 

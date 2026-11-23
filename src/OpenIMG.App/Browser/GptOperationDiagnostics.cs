@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenIMG.Application.Abstractions.AI;
 using OpenIMG.Application.Restoration;
 
 namespace OpenIMG.App.Browser;
@@ -10,11 +11,12 @@ internal sealed class GptOperationDiagnostics
     private string _stage = "Idle";
     private DateTimeOffset _changedAt = DateTimeOffset.UtcNow;
     private object? _response;
+    private object? _upload;
     private string? _nativeDownloadState;
 
     public void Reset(string stage)
     {
-        lock (_gate) { _response = null; _nativeDownloadState = null; _stage = stage; _changedAt = DateTimeOffset.UtcNow; }
+        lock (_gate) { _response = null; _upload = null; _nativeDownloadState = null; _stage = stage; _changedAt = DateTimeOffset.UtcNow; }
     }
 
     public void Stage(string stage)
@@ -36,8 +38,28 @@ internal sealed class GptOperationDiagnostics
 
     public void NativeDownload(string state) { lock (_gate) _nativeDownloadState = state; }
 
+    public void ObserveUpload(GptAttachmentUploadSpikeResult result)
+    {
+        lock (_gate) _upload = new
+        {
+            stage = result.FailureStage,
+            menuAlreadyOpen = result.UploadMenuAlreadyOpen,
+            menuChoiceObserved = result.UploadMenuChoiceObserved,
+            menuChoiceClicked = result.UploadMenuChoiceClicked,
+            nativeChooserObserved = result.NativeFileChooserObserved,
+            inputCountBefore = result.FileInputCountBefore,
+            inputCountAfter = result.FileInputCountAfter,
+            enabledInputCount = result.FileInputsAfter.Count(input => input.Connected && !input.Disabled && !input.Directory),
+            fileAssigned = result.SetFileInputFilesInvoked,
+            previewCount = result.ObservedAttachmentCount,
+            attachmentReady = result.AttachmentReady
+        };
+    }
+
     public static string? ResultStageDisplayText(string stage) => stage switch
     {
+        "AttachmentUploadFailed" => "GPT: no se pudo adjuntar la foto; este intento no envió ningún prompt.",
+        "AttachmentUploadCancelled" => "GPT: carga de la foto cancelada antes de enviar el prompt.",
         "GeneratedResultDetected" => "GPT: imagen generada detectada; preparando el visor…",
         "OpeningGeneratedImageViewer" => "GPT: abriendo y comprobando el visor de la imagen…",
         "VerifyingResult" => "GPT: imagen disponible; verificando la operación antes de descargar…",
@@ -55,7 +77,7 @@ internal sealed class GptOperationDiagnostics
         _ => null
     };
 
-    public object Snapshot() { lock (_gate) return new { stage = _stage, stageChangedAt = _changedAt, lastResponse = _response, nativeDownloadState = _nativeDownloadState }; }
+    public object Snapshot() { lock (_gate) return new { stage = _stage, stageChangedAt = _changedAt, upload = _upload, lastResponse = _response, nativeDownloadState = _nativeDownloadState }; }
 
     public static string ConversationRouteValidationReason(string? path)
     {

@@ -349,8 +349,11 @@ public class ShadowModeIsolationTests
         }
     }
 
-    [Fact]
-    public async Task SingleViewOrchestratorUsesLocalContractAndConfiguredGptGenerationProvider()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(LocalAnalysisStatus.ModelUnavailable)]
+    [InlineData(LocalAnalysisStatus.Failed)]
+    public async Task SingleViewOrchestratorUsesLocalContractAndConfiguredGptGenerationProvider(LocalAnalysisStatus? cachedStatus)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"openimg_gpt_product_flow_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -390,6 +393,18 @@ public class ShadowModeIsolationTests
                 Height = 200,
                 Status = ImageProcessingStatus.Pending
             };
+
+            if (cachedStatus.HasValue)
+                assetRepository.ExistingJob = new ProcessingJob
+                {
+                    ImageAssetId = asset.Id,
+                    LocalFurnitureContractJson = JsonSerializer.Serialize(new LocalFurnitureContract
+                    {
+                        SourceSha256 = "A1B2C3D4E5F6",
+                        AuthorityPolicyVersion = LocalContractConflictDetector.CurrentAuthorityPolicyVersion,
+                        Status = cachedStatus.Value
+                    })
+                };
 
             var result = await orchestrator.ProcessAssetAsync(project, asset);
 

@@ -3,12 +3,12 @@ namespace OpenIMG.Core.Models;
 public record LocalPromptAssembly
 {
     public string AssemblyId { get; init; } = string.Empty;
-    public string AssemblyType { get; init; } = string.Empty;
+    public string AssemblyType { get; init; } = string.Empty; 
     public NormalizedRectangle Bounds { get; init; } = new(0, 0, 0, 0);
     public int MemberCount { get; init; }
     public List<string> MemberRegionIds { get; init; } = new();
-    public string StructuralPattern { get; init; } = string.Empty;
-    public string Orientation { get; init; } = "none";
+    public string StructuralPattern { get; init; } = string.Empty; 
+    public string Orientation { get; init; } = "none"; 
     public double? RepeatedSpacing { get; init; }
     public List<string> PrimaryColors { get; init; } = new();
     public string Material { get; init; } = "observed structural finish";

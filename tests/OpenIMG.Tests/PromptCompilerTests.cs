@@ -10,6 +10,40 @@ namespace OpenIMG.Tests;
 [Trait("Category", TestCategories.Unit)]
 public class PromptCompilerTests
 {
+    [Theory]
+    [InlineData(14120)]
+    [InlineData(14360)]
+    [InlineData(14294)]
+    public void BuildRestorationPrompt_GptAcceptsLengthsReportedInLiveQueueLog(int length)
+    {
+        const string marker = "PRESERVE_FINAL_STRUCTURAL_DETAIL";
+        var analysis = new FurnitureAnalysis { GeometryDescription = marker };
+        var options = new OpenImgOptions();
+        var baseline = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+        analysis = new FurnitureAnalysis { GeometryDescription = new string('x', length - baseline.Length) + marker };
+
+        var prompt = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+
+        Assert.Equal(length, prompt.Length);
+        Assert.Contains(analysis.GeometryDescription, prompt);
+        Assert.EndsWith("The expected output is the restored image, not text." + Environment.NewLine, prompt);
+    }
+
+    [Fact]
+    public void BuildRestorationPrompt_ConfiguredBudgetIsEnforcedWithoutTruncation()
+    {
+        var options = new OpenImgOptions { RestorationPromptMaxCharacters = 15000 };
+        var analysis = new FurnitureAnalysis { GeometryDescription = "detail" };
+        var baseline = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+        analysis = new FurnitureAnalysis { GeometryDescription = new string('x', 15000 - baseline.Length) + "detail" };
+        Assert.Equal(15000, PromptCompiler.BuildRestorationPrompt(analysis, options: options).Length);
+
+        options.RestorationPromptMaxCharacters = 14999;
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            PromptCompiler.BuildRestorationPrompt(analysis, options: options));
+        Assert.Contains("configured generation budget of 14999", exception.Message);
+    }
+
     [Fact]
     public void BuildAnalysisPrompt_ContainsStrictRulesAndVersion()
     {

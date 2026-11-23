@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenIMG.Application.Abstractions.Orchestration;
 using OpenIMG.Application.Abstractions.Persistence;
 using OpenIMG.Application.Orchestration;
+using OpenIMG.Application.Configuration;
 using OpenIMG.Core.Entities;
 using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
@@ -125,6 +126,178 @@ public sealed class ProcessingQueueRestartRecoveryTests
         finally
         {
             await queue.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AutomaticRetrySurvivesRepeatedWarningsAndContinuesToNextPhoto()
+    {
+        var project = new Project();
+        var first = NewAsset(project.Id, "00.jpg", ImageProcessingStatus.Pending);
+        var next = NewAsset(project.Id, "10.jpg", ImageProcessingStatus.Pending);
+        var repository = new MemoryAssetRepository([first, next]);
+        var failures = 0;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var orchestrator = new CallbackOrchestrator(async asset =>
+        {
+            if (asset.Id == first.Id && failures++ < 3)
+            {
+                asset.Status = ImageProcessingStatus.NeedsReview;
+                await repository.UpdateAsync(asset);
+                return new ProcessingResult { QueuePauseRequested = true, ErrorMessage = "Provider warning" };
+            }
+            asset.Status = ImageProcessingStatus.Accepted;
+            await repository.UpdateAsync(asset);
+            if (asset.Id == next.Id) completed.TrySetResult();
+            return new ProcessingResult { Success = true };
+        });
+        var queue = AutoQueue(project, repository, orchestrator);
+        try
+        {
+            await queue.StartAsync(project.Id);
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(5, orchestrator.Calls);
+            Assert.Equal(ImageProcessingStatus.Accepted, repository.GetPersistedStatus(first.Id));
+            Assert.False(queue.IsPaused);
+        }
+        finally { await queue.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task AutomaticRetryPreservesSubmittedCheckpointAndRetriesUnexpectedException()
+    {
+        var project = new Project();
+        var asset = NewAsset(project.Id, "photo.jpg", ImageProcessingStatus.Pending);
+        var attempt = new RestorationAttempt { ProviderOperationState = ProviderOperationState.NeedsRecovery };
+        var job = new ProcessingJob();
+        job.Attempts.Add(attempt);
+        asset.ProcessingJobs.Add(job);
+        var repository = new MemoryAssetRepository([asset]);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var queue = AutoQueue(project, repository, new CallbackOrchestrator(async value =>
+        {
+            var checkpoint = Assert.Single(Assert.Single(value.ProcessingJobs).Attempts);
+            Assert.Equal(attempt.Id, checkpoint.Id);
+            Assert.Equal(ProviderOperationState.NeedsRecovery, checkpoint.ProviderOperationState);
+            if (++calls == 1) throw new IOException("Interrupted download");
+            value.Status = ImageProcessingStatus.Accepted;
+            await repository.UpdateAsync(value);
+            completed.TrySetResult();
+            return new ProcessingResult { Success = true };
+        }));
+        try
+        {
+            await queue.StartAsync(project.Id);
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, calls);
+        }
+        finally { await queue.StopAsync(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutomaticRetryCanBeDisabledOrManuallyPausedDuringCountdown(bool pause)
+    {
+        var project = new Project();
+        var asset = NewAsset(project.Id, "photo.jpg", ImageProcessingStatus.Pending);
+        var repository = new MemoryAssetRepository([asset]);
+        var orchestrator = new CallbackOrchestrator(_ => Task.FromResult(new ProcessingResult { QueuePauseRequested = true }));
+        var queue = AutoQueue(project, repository, orchestrator);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.StateChanged += (_, args) => { if (args.Message.Contains("#1")) waiting.TrySetResult(); };
+        try
+        {
+            await queue.StartAsync(project.Id);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            if (pause) await queue.PauseAsync();
+            else await queue.SetAutomaticRetryAsync(false);
+            await Task.Delay(1500);
+            Assert.Equal(1, orchestrator.Calls);
+            Assert.True(queue.IsPaused);
+            var stopped = queue.StopAsync();
+            await stopped.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally { await queue.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task AutomaticRetryIncludesHistoricalFailuresButPreservesSavedAndAcceptedPhotos()
+    {
+        var project = new Project();
+        var failed = NewAsset(project.Id, "00.jpg", ImageProcessingStatus.Failed);
+        var missing = NewAsset(project.Id, "10.jpg", ImageProcessingStatus.NeedsReview);
+        var accepted = NewAsset(project.Id, "20.jpg", ImageProcessingStatus.Accepted);
+        var saved = NewAsset(project.Id, "30.jpg", ImageProcessingStatus.NeedsReview);
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, "saved test result");
+        var job = new ProcessingJob();
+        job.Attempts.Add(new RestorationAttempt { GeneratedImagePath = path });
+        saved.ProcessingJobs.Add(job);
+        var repository = new MemoryAssetRepository([failed, missing, accepted, saved]);
+        var seen = new ConcurrentBag<Guid>();
+        var queue = AutoQueue(project, repository, new CompletingOrchestrator(repository, seen));
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.StateChanged += (_, args) => { if (args.Message == "Queue finished or idle.") finished.TrySetResult(); };
+        try
+        {
+            await queue.StartAsync(project.Id);
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, seen.Count);
+            Assert.Contains(failed.Id, seen);
+            Assert.Contains(missing.Id, seen);
+            Assert.DoesNotContain(accepted.Id, seen);
+            Assert.DoesNotContain(saved.Id, seen);
+        }
+        finally { await queue.StopAsync(); File.Delete(path); }
+    }
+
+    private static ProcessingQueue AutoQueue(Project project, MemoryAssetRepository repository, IImageProcessingOrchestrator orchestrator) =>
+        new(orchestrator, repository, new SingleProjectRepository(project), NullLogger<ProcessingQueue>.Instance,
+            new OpenImgOptions { AutomaticRetryEnabled = true, AutomaticRetryDelaySeconds = 1 });
+
+    [Fact]
+    public async Task EnablingAutomaticRetryResumesAnAlreadyPausedQueue()
+    {
+        var project = new Project();
+        var asset = NewAsset(project.Id, "photo.jpg", ImageProcessingStatus.Pending);
+        var repository = new MemoryAssetRepository([asset]);
+        var calls = 0;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = new ProcessingQueue(new CallbackOrchestrator(async value =>
+        {
+            if (++calls == 1)
+            {
+                value.Status = ImageProcessingStatus.Failed;
+                await repository.UpdateAsync(value);
+                return new ProcessingResult { QueuePauseRequested = true };
+            }
+            value.Status = ImageProcessingStatus.Accepted;
+            await repository.UpdateAsync(value);
+            finished.TrySetResult();
+            return new ProcessingResult { Success = true };
+        }), repository, new SingleProjectRepository(project), NullLogger<ProcessingQueue>.Instance);
+        queue.StateChanged += (_, args) => { if (args.IsPaused) paused.TrySetResult(); };
+        try
+        {
+            await queue.StartAsync(project.Id);
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await queue.SetAutomaticRetryAsync(true);
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, calls);
+        }
+        finally { await queue.StopAsync(); }
+    }
+
+    private sealed class CallbackOrchestrator(Func<ImageAsset, Task<ProcessingResult>> process) : IImageProcessingOrchestrator
+    {
+        public int Calls { get; private set; }
+        public Task<ProcessingResult> ProcessAssetAsync(Project project, ImageAsset asset, Action<string>? progressReporter = null, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return process(asset);
         }
     }
 
@@ -252,6 +425,9 @@ public sealed class ProcessingQueueRestartRecoveryTests
                     Id = attempt.Id,
                     ProcessingJobId = attempt.ProcessingJobId,
                     ProviderOperationState = attempt.ProviderOperationState,
+                    GeneratedImagePath = attempt.GeneratedImagePath,
+                    ProviderOperationId = attempt.ProviderOperationId,
+                    RawResponse = attempt.RawResponse,
                     CompletedAt = attempt.CompletedAt
                 });
             return clone;

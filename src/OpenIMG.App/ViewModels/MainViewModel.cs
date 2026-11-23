@@ -63,7 +63,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _isBrowserVisible = true;
 
     [ObservableProperty]
-    private string _gptStatusText = "Connecting...";
+    private string _gptStatusText = "Conectando…";
 
     [ObservableProperty]
     private bool _isGptReady;
@@ -185,7 +185,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     }
                     else if (report.IsReady)
                     {
-                        GptStatusText = "GPT Connected & Ready";
+                        GptStatusText = "GPT conectado y listo";
                         IsGptReady = true;
                     }
                     else

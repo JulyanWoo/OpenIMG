@@ -13,3 +13,4 @@ public record ValidationEvidence
     public string? Region { get; init; }
     public bool Passed { get; init; }
 }
+

@@ -8,7 +8,7 @@ public partial class MainViewModel
     public string QueuePhaseLabel => IsQueuePaused ? "COLA EN PAUSA" : IsQueueRunning ? "OPERACIÓN EN CURSO" : "COLA DETENIDA";
     private QueueActionPresentation QueueActionState => QueueActionPresentation.Create(
         CurrentProject is not null, IsQueueRunning, IsQueuePaused, IsGptReady, CanUseQuickActions,
-        _queue.CurrentProcessingAsset is not null, PendingCount);
+        _queue.CurrentProcessingAsset is not null, PendingCount + (AutomaticRetryEnabled ? MissingResultCount : 0));
     public string QueuePrimaryActionLabel => QueueActionState.PrimaryLabel;
     public string QueuePrimaryActionHint => QueueActionState.PrimaryHint;
     public string PauseResumeLabel => QueueActionState.PauseLabel;

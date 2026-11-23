@@ -6,6 +6,7 @@ public interface IProcessingQueue
 {
     bool IsRunning { get; }
     bool IsPaused { get; }
+    Task SetAutomaticRetryAsync(bool enabled);
     ImageAsset? CurrentProcessingAsset { get; }
     string CurrentStatusMessage { get; }
     int TotalItems { get; }

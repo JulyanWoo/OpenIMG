@@ -9,11 +9,11 @@ internal static class Program
     public const string Prompt = "Restore the fixture photograph without redesign.";
     public const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNp0AAAAASUVORK5CYII=";
     public static readonly string[] Cases = ["normal", "existing-session", "new-route", "gallery", "two-options", "viewer-unmount", "viewer-route", "restart-after-submit", "restart-after-generation", "download-interrupted", "home-redirect", "wrong-conversation", "wrong-prompt", "rate-limit", "warning", "network", "app-restart", "clean-profile", "existing-profile", "restart-viewer-open", "failed-route-recovery", "duplicate-send", "attachment-no-chooser", "sign-in-with-visible-composer"];
-    public static bool ExpectedDownload(string name) => name is not ("download-interrupted" or "home-redirect" or "wrong-conversation" or "wrong-prompt" or "rate-limit" or "warning" or "network" or "failed-route-recovery" or "sign-in-with-visible-composer");
-    public static int ExpectedSends(string name) => name == "sign-in-with-visible-composer" ? 0 : 1;
+    public static bool ExpectedDownload(string name) => name is not ("download-interrupted" or "home-redirect" or "wrong-conversation" or "wrong-prompt" or "rate-limit" or "warning" or "active-warning" or "network" or "failed-route-recovery" or "sign-in-with-visible-composer" or "attachment-ambiguous" or "attachment-directory" or "attachment-library-only");
+    public static int ExpectedSends(string name) => name is "sign-in-with-visible-composer" or "attachment-ambiguous" or "attachment-directory" or "attachment-library-only" ? 0 : 1;
     public static string FixtureMode(string name) => name is "existing-session" or "new-route" or "restart-after-submit" or "restart-after-generation" or "app-restart" or "clean-profile" or "existing-profile" or "restart-viewer-open" or "failed-route-recovery" or "duplicate-send" ? "normal" : name;
     public static string Page(string mode) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "chat.html"))
-        .Replace("__SCENARIO__", JsonSerializer.Serialize(FixtureMode(mode)), StringComparison.Ordinal);
+        .Replace("__SCENARIO__", JsonSerializer.Serialize(FixtureMode(mode.Replace("-sequence", "", StringComparison.Ordinal))), StringComparison.Ordinal);
 
     [STAThread]
     public static int Main(string[] args)

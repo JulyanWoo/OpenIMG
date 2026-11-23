@@ -79,12 +79,34 @@ internal static partial class GptDomAdapter
         }
         const seen=new Set(),images=[];
         for(const scope of scopes)for(const img of scope.querySelectorAll('img')){
-          if(loaded(img)&&!seen.has(source(img))&&!img.closest('[data-message-author-role="user"],form')&&!/avatar|profile/i.test(img.alt||'')){
+          if(loaded(img)&&!seen.has(source(img))&&!img.closest('[data-message-author-role="user"],form')&&!window.__openimg_gpt.isAnnouncement(img)&&!/avatar|profile/i.test(img.alt||'')){
             if(!c.recovery&&c.baselineImages&&c.baselineImages.has(source(img)))continue;
             seen.add(source(img));images.push(img);
           }
         }
         return images.sort((a,b)=>a===b?0:a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+      }
+      function ownedViewer(owner){
+        // A viewer can repeat its source in a thumbnail strip. Only its one
+        // visible full-size image identifies the authorized download surface.
+        const images=Array.from(document.querySelectorAll('[role="dialog"] img,[aria-modal="true"] img')).filter(i=>{
+          const r=i.getBoundingClientRect();
+          return loaded(i)&&source(i)===owner.source&&r.width>120&&r.height>120;
+        });
+        return images.length===1?{image:images[0],dialog:images[0].closest('[role="dialog"],[aria-modal="true"]')}:null;
+      }
+      function preferenceForFirst(images){
+        const first=images[0];
+        for(let scope=first.parentElement;scope;scope=scope.parentElement){
+          if(images.slice(1).some(image=>scope.contains(image)))break;
+          const choices=Array.from(scope.querySelectorAll('button,[role="button"]')).filter(button=>
+            visible(button)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&
+            [button.getAttribute('aria-label'),button.innerText,button.textContent].some(label=>
+              /^(?:me gusta m[aá]s esta|prefiero esta(?: imagen| respuesta)?|i prefer this(?: image| response)?|i like this (?:one )?better|this one is better)[.!]?$/i.test(canonical(label))));
+          if(choices.length===1)return choices[0];
+          if(scope.tagName==='MAIN')break;
+        }
+        return null;
       }
       function check(id){
         const c=operation;
@@ -92,6 +114,7 @@ internal static partial class GptDomAdapter
         const provider=warnings();
         if(provider.rateLimited)return {state:'RateLimited'};
         if(provider.providerUnavailable||provider.generationUnavailable)return {state:'ProviderUnavailable'};
+        if(provider.providerWarning)return {state:'ProviderWarning'};
         const current=path();
         // A changing route during active generation must not interrupt the wait.
         // Bind only a durable identity; validate mismatches before owning output.
@@ -110,8 +133,7 @@ internal static partial class GptDomAdapter
         if(c.owned){
           const owner=c.owned;
           if(c.openRequested){
-            const matching=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]')).filter(visible).flatMap(d=>Array.from(d.querySelectorAll('img')).filter(i=>loaded(i)&&source(i)===owner.source).map(i=>({image:i,dialog:d})));
-            if(matching.length!==1)return {state:'ViewerPending'};
+            if(!ownedViewer(owner))return {state:'ViewerPending'};
             return {state:'ViewerOpened',candidateCount:owner.count,width:owner.width,height:owner.height};
           }
           if(!owner.image.isConnected||source(owner.image)!==owner.source||owner.image.naturalWidth!==owner.width||owner.image.naturalHeight!==owner.height)return {state:'RecoveryRequired',reason:'CandidateChangedBeforeViewer'};
@@ -119,17 +141,45 @@ internal static partial class GptDomAdapter
         }
         if(!c.submitted)return {state:'AwaitingSubmission'};
         if(!c.expectedPath&&current&&current.startsWith('/c/'))c.expectedPath=current;
-        if(provider.providerWarning)return {state:'ProviderWarning'};
         if(c.lastActiveAt&&Date.now()-c.lastActiveAt<1000)return {state:'Generating',conversationPath:current||c.expectedPath};
         if(!current){
           return {state:'ConversationPending'};
         }
-        const images=candidateImages(c);
+        let images=candidateImages(c);
         if(!images.length)return {state:'Generating',conversationPath:current||c.expectedPath};
         // Verify ownership only when a completed candidate exists.
         const user=users();
         if(user.length&&canonical(user[user.length-1].innerText||user[user.length-1].textContent)!==c.prompt)return {state:'OwnershipFailed',reason:'DifferentPrompt'};
         if(c.recovery&&(!user.length||(c.baseline===0&&user.length!==1)))return {state:'ConversationPending'};
+        // Some A/B results require a preference before their image opens a viewer.
+        // Choose option 1 once, only after conversation/prompt ownership is checked.
+        if(!c.optionChosen&&images.length>1){
+          const preference=preferenceForFirst(images);
+          if(preference){
+            c.optionChosen=true;c.optionSource=source(images[0]);c.samples=0;
+            preference.click();
+            return {state:'CandidateDetected',conversationPath:current,candidateCount:images.length};
+          }
+          for(let scope=images[0].parentElement;scope;scope=scope.parentElement){
+            const choices=Array.from(scope.querySelectorAll('button,[role="button"]')).filter(button=>{
+              return visible(button)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&
+                [button.getAttribute('aria-label'),button.innerText,button.textContent].some(label=>
+                  /^(?:elegir|seleccionar|choose|select|prefer)\s+(?:(?:la|the)\s+)?(?:imagen|image|opci[oó]n|option)\s*1\b/i.test(canonical(label)));
+            });
+            if(choices.length===1){
+              c.optionChosen=true;c.optionSource=source(images[0]);c.samples=0;
+              choices[0].click();
+              return {state:'CandidateDetected',conversationPath:current,candidateCount:images.length};
+            }
+            if(scope.tagName==='MAIN')break;
+          }
+        }
+        if(c.optionSource){
+          const selected=images.filter(image=>source(image)===c.optionSource);
+          // Selecting an option can remount the one chosen image at a larger URL.
+          if(selected.length)images=selected;
+          else if(images.length!==1)return {state:'CandidateDetected',conversationPath:current};
+        }
         const image=images[0],key=source(image)+'|'+image.naturalWidth+'|'+image.naturalHeight;
         c.samples=c.pendingKey===key?c.samples+1:1;c.pendingKey=key;
         if(c.samples<2)return {state:'CandidateDetected',conversationPath:current||c.expectedPath,candidateCount:images.length};
@@ -142,8 +192,9 @@ internal static partial class GptDomAdapter
       }
       function downloadControl(id){
         const state=check(id),c=operation;if(state.state!=='ViewerOpened')return state;
-        const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]')).filter(visible);
-        const dialog=dialogs.find(d=>Array.from(d.querySelectorAll('img')).some(i=>loaded(i)&&source(i)===c.owned.source));
+        const viewer=ownedViewer(c.owned);
+        if(!viewer)return {state:'ViewerPending'};
+        const dialog=viewer.dialog;
         const controls=Array.from(dialog.querySelectorAll('button,a,[role="button"]')).filter(e=>{
           const label=[e.getAttribute('aria-label'),e.title,e.textContent,e.getAttribute('data-testid')].filter(Boolean).join(' ');
           const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);

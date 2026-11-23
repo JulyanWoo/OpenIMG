@@ -19,16 +19,42 @@ button,textarea{font:inherit;padding:12px;margin:6px}img{width:220px;height:170p
 <script>
 const mode=__SCENARIO__;
 const imageBytes='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNp0AAAAASUVORK5CYII=';
-if(mode==='attachment-no-chooser')document.querySelector('#upload').remove();
+const customUpload=['attachment-no-chooser','attachment-generic-input','attachment-duplicate-input','attachment-ambiguous','attachment-directory','notification-before-upload','attachment-delayed-menu','attachment-already-open-menu','attachment-remounted-plus','attachment-library-choice','attachment-shifting-menu','attachment-native-menu','attachment-library-only'].includes(mode);
+if(customUpload)document.querySelector('#upload').remove();
+if(mode==='attachment-library-choice'||mode==='attachment-shifting-menu'||mode==='attachment-native-menu'||mode==='attachment-library-only')for(let i=0;i<8;i++){const stale=document.createElement('input');stale.type='file';stale.accept='image/*';stale.style.display='none';document.querySelector('form').append(stale);}
+if(mode==='attachment-delayed-menu'||mode==='attachment-already-open-menu'||mode==='attachment-remounted-plus')document.querySelector('form button').setAttribute('aria-label','Añadir fotos y archivos');
+if(mode==='notification-initial-quota'){const notice=document.createElement('div');notice.setAttribute('role','alert');notice.textContent='Rate limit reached. Something went wrong.';document.body.prepend(notice);}
+if(mode==='notification-before-upload'){
+  document.querySelector('form button').setAttribute('aria-label','Añadir fotos y archivos');
+  const notice=document.createElement('div');notice.setAttribute('role','alert');notice.setAttribute('data-sonner-toast','');
+  const misleading=document.createElement('button');misleading.textContent='Attach files';misleading.onclick=()=>sessionStorage.wrongUploadControl='true';notice.append(misleading);document.body.prepend(notice);
+}
+if(mode==='attachment-duplicate-input'){const old=document.createElement('input');old.type='file';old.accept='image/*';old.style.display='none';document.body.append(old);}
 function openAttachment(){
-  if(mode==='attachment-no-chooser'){
+  if(customUpload){
+    const existing=document.querySelector('[role=menu]');if(existing){existing.remove();return;}
     const menu=document.createElement('div');menu.setAttribute('role','menu');
     const choice=document.createElement('button');choice.setAttribute('role','menuitem');choice.textContent='Upload from computer';
-    choice.onclick=()=>{menu.remove();const input=document.createElement('input');input.type='file';input.accept='image/*';input.setAttribute('aria-label','Attach image');input.style.display='none';input.onchange=attach;document.querySelector('form').append(input);};
-    menu.append(choice);document.body.append(menu);return;
+    choice.onclick=()=>{menu.remove();for(let i=0;i<(mode==='attachment-ambiguous'?2:1);i++){const input=document.createElement('input');input.type='file';if(mode==='attachment-no-chooser'||mode==='attachment-duplicate-input'||mode==='attachment-native-menu')input.accept='image/*';if(mode==='attachment-directory')input.setAttribute('webkitdirectory','');input.setAttribute('aria-label','Attach image');input.style.display='none';input.onchange=attach;document.querySelector('form').append(input);if(mode==='attachment-native-menu')input.click();}};
+    if(mode==='attachment-remounted-plus'){const add=document.querySelector('form button');add.replaceWith(add.cloneNode(true));}
+    menu.append(choice);
+    if(mode==='attachment-library-choice'||mode==='attachment-shifting-menu'||mode==='attachment-library-only'){
+      menu.style.display='flex';menu.style.flexDirection='column';
+      choice.textContent='Añadir fotos y archivos';choice.style.height='60px';
+      const library=document.createElement('button');library.setAttribute('role','menuitem');library.style.height='60px';
+      library.textContent=mode==='attachment-library-choice'?'Añadir desde la biblioteca — Explora archivos de tu equipo':'Añadir desde la biblioteca — Explora archivos';
+      library.onclick=()=>{sessionStorage.libraryOpened='true';menu.remove();const panel=document.createElement('section');panel.setAttribute('role','dialog');panel.textContent='Añadir desde la biblioteca';document.body.append(panel);};menu.append(library);
+      if(mode==='attachment-library-only')choice.remove();
+      if(mode==='attachment-shifting-menu'){
+        const original=choice.getBoundingClientRect.bind(choice);let reads=0;
+        choice.getBoundingClientRect=()=>{const rect=original();if(++reads===2)queueMicrotask(()=>{choice.style.order='1';library.style.order='0';});return rect;};
+      }
+    }
+    if(mode==='attachment-delayed-menu'||mode==='attachment-remounted-plus')setTimeout(()=>document.body.append(menu),500);else document.body.append(menu);return;
   }
   document.querySelector('#upload').click();
 }
+if(mode==='attachment-already-open-menu')openAttachment();
 if(mode==='sign-in-with-visible-composer'){const signIn=document.createElement('button');signIn.textContent='Iniciar sesión';document.body.prepend(signIn);}
 function resetChat(){sessionStorage.clear();history.replaceState(null,'','/');document.querySelector('#turns').replaceChildren();document.querySelector('#viewer')?.remove();}
 function attach(){document.querySelector('#attachments').innerHTML='<span data-testid="attachment">source.png</span>';}
@@ -65,26 +91,41 @@ function send(){
 }
 function render(){
   const turns=document.querySelector('#turns');turns.replaceChildren();
+  if(mode==='notification-unknown'||mode==='notification-quota-text'||mode==='notification-busy'){
+    const notice=document.createElement('div');notice.setAttribute('role','alert');notice.setAttribute('data-sonner-toast','');
+    notice.textContent=mode==='notification-quota-text'?'Rate limit reached. Something went wrong.':mode==='notification-busy'?'Thinking':'Discover the new image features';document.body.append(notice);
+  }
+  if(mode==='saved-toast'||mode==='saved-error'){const toast=document.createElement('div');toast.setAttribute('role','alert');toast.setAttribute('data-sonner-toast','');toast.textContent='Tu imagen está guardada. Compártela con alguien'+(mode==='saved-error'?' Error: no se pudo completar la operación.':'');const share=document.createElement('button');share.textContent='Compartir';toast.append(share);document.body.append(toast);}
   if(mode==='home-redirect'){history.replaceState(null,'','/');return;}
-  if(['warning','rate-limit','network'].includes(mode)){
-    const alert=document.createElement('div');alert.setAttribute('role','alert');alert.textContent=mode==='rate-limit'?'Rate limit reached':mode==='network'?'Service unavailable':'Provider warning';turns.append(alert);return;
+  if(['warning','active-warning','rate-limit','network'].includes(mode)){
+    if(mode==='active-warning'){const stop=document.createElement('button');stop.setAttribute('aria-label','Stop generating');document.body.append(stop);}
+    const message=document.createElement('div');message.setAttribute('data-message-author-role','assistant');
+    const alert=document.createElement('div');alert.setAttribute('role','alert');alert.textContent=mode==='rate-limit'?'Rate limit reached':mode==='network'?'Service unavailable':'Provider warning';message.append(alert);turns.append(message);return;
   }
   const user=document.createElement('div');user.setAttribute('data-message-author-role','user');user.textContent=mode==='wrong-prompt'?'Different prompt':sessionStorage.prompt;turns.append(user);
   const article=document.createElement('article');turns.append(article);
   let imageScope=article;
   if(mode!=='gallery'){const assistant=document.createElement('div');assistant.setAttribute('data-message-author-role','assistant');assistant.textContent='Generated image';article.append(assistant);imageScope=assistant;}
-  for(let i=0;i<(mode==='two-options'?2:1);i++){
+  const needsChoice=mode==='two-options-choice'||mode==='two-options-choice-en'||mode==='three-options-preference';
+  for(let i=0;i<(mode==='three-options-preference'||mode==='three-options'?3:mode==='two-options'||needsChoice?2:1);i++){
     const gallery=document.createElement('div');gallery.setAttribute('data-testid','generated-image-gallery');
     const button=document.createElement('button');button.setAttribute('aria-label','Imagen generada '+(i+1));
-    const img=document.createElement('img');img.src='/candidate-'+i+'.svg';img.alt='Generated image '+(i+1);button.append(img);button.onclick=()=>openViewer(img);gallery.append(button);imageScope.append(gallery);
+    const img=document.createElement('img');img.src='/candidate-'+i+'.svg';img.alt='Generated image '+(i+1);button.append(img);button.onclick=()=>{if(!needsChoice||sessionStorage.selectedOption===String(i)){sessionStorage.openedOption=String(i);openViewer(img);}};gallery.append(button);imageScope.append(gallery);
+    if(needsChoice){
+      const choose=document.createElement('button');choose.textContent=mode==='three-options-preference'?'Me gusta más esta':(mode==='two-options-choice-en'?'Choose image ':'Elegir imagen ')+(i+1);
+      choose.onclick=()=>{sessionStorage.selectedOption=String(i);imageScope.querySelectorAll('[data-testid=generated-image-gallery]').forEach(g=>{if(g!==gallery)g.remove();});imageScope.querySelectorAll('[data-choice]').forEach(b=>b.remove());if(mode==='two-options-choice-en')img.src='/candidate-'+i+'-selected.svg';};
+      choose.setAttribute('data-choice',String(i));gallery.append(choose);
+    }
   }
   if(mode==='wrong-conversation')history.replaceState(null,'','/c/unrelated');
+  if(mode==='notification-nested'){const notice=document.createElement('div');notice.setAttribute('data-sonner-toast','');notice.textContent='Rate limit reached';imageScope.append(notice);}
 }
 function openViewer(img){
   sessionStorage.opens=String(Number(sessionStorage.opens||0)+1);
   document.querySelector('#viewer')?.remove();
   const dialog=document.createElement('section');dialog.id='viewer';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-label','Generated image viewer');
   const copy=img.cloneNode();dialog.append(copy);
+  if(mode==='viewer-thumbnail'){const thumbnail=img.cloneNode();thumbnail.style.width='48px';thumbnail.style.height='48px';dialog.append(thumbnail);}
   const download=document.createElement('button');download.setAttribute('aria-label','Download image');download.textContent='Download';
   download.onclick=()=>{
     sessionStorage.downloadClicks=String(Number(sessionStorage.downloadClicks||0)+1);

@@ -29,6 +29,7 @@ public partial class MainWindow
             report["selectedAttempt"] = JsonSerializer.SerializeToNode(new
             {
                 selectedPhoto = _viewModel.SelectedAsset is not null,
+                assetId = _viewModel.SelectedAsset?.Id,
                 operationState = attempt?.ProviderOperationState.ToString(),
                 checkpoint = GptOperationDiagnostics.DescribeSavedCheckpoint(attempt?.RawResponse)
             });

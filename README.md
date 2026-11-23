@@ -66,7 +66,7 @@ To run the fast deterministic tests:
 
 The standard verification workflow does not run live GPT operations and does not require private photographs or calibration files. Read [CONTRIBUTING.md](CONTRIBUTING.md) before adding tests or data.
 
-For the six offline native-browser generation regressions, run `./scripts/test-gpt-generation.ps1` on Windows with WebView2 Runtime. These cases never send a real prompt to ChatGPT.
+For the eight offline native-browser generation regressions, run `./scripts/test-gpt-generation.ps1` on Windows with WebView2 Runtime. These cases never send a real prompt to ChatGPT.
 
 ## Data and privacy
 

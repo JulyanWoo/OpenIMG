@@ -2,7 +2,7 @@
 
 The projects in this folder are engineering tools, separate from the production WPF application. Their synthetic pages intercept all browser requests and use isolated profiles under `%LocalAppData%/OpenIMG-AutomationLab`.
 
-For the six focused generation regressions, run:
+For the eight focused generation regressions, run:
 
 ```powershell
 .\scripts\test-gpt-generation.ps1

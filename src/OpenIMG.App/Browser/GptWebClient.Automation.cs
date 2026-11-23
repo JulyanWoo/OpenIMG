@@ -195,7 +195,7 @@ public sealed partial class GptWebClient
         {
             version = OpenImgBuildIdentity.DisplayedVersion, build = OpenImgBuildIdentity.Snapshot(), capturedAt = DateTimeOffset.UtcNow,
             backend = "WebView2/stabilization-v1",
-            operation = new { operationId = context?.GenerationOperationId, stage = context?.OperationState.ToString() ?? "Idle", candidateOwned = _automationSession?.CandidateOwned ?? false,
+            operation = new { operationId = context?.GenerationOperationId, assetId = context?.AssetId, sendClicked = context?.SendClickedExactlyOnce ?? false, stage = context?.OperationState.ToString() ?? "Idle", candidateOwned = _automationSession?.CandidateOwned ?? false,
                 viewerOpened = _automationSession?.ViewerOpened ?? false, transport = _diagnostics.Snapshot() },
             semantic, probeFailure = failure,
             savedConversationRoute = GptOperationDiagnostics.DescribeConversationRoute(context?.ConversationPathAfterSubmit)

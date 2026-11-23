@@ -44,6 +44,55 @@ public partial class MainWindow : Window
     private bool _closeAfterQueueStops;
     private bool _closeShutdownInProgress;
 
+    private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (FilterScroller is not null)
+            FilterScroller.MaxHeight = e.NewSize.Height < 820 ? 120 : double.PositiveInfinity;
+    }
+
+    private void OnMinimizeClicked(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void OnMaximizeClicked(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+    private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
+
+    private void OnPhotoActionsClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { ContextMenu: { } menu } button) return;
+        if (button.DataContext is AssetItemViewModel asset) _viewModel.SelectedAsset = asset;
+        menu.DataContext = _viewModel;
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private async void OnAutomaticCopiesToggled(object sender, RoutedEventArgs e)
+    {
+        AutomaticCopiesToggle.IsEnabled = false;
+        try
+        {
+            if (_viewModel.AutomaticCopiesEnabled)
+                await RunQuickActionAsync(() => { _viewModel.ConfigureAutomaticCopies(null); return Task.CompletedTask; });
+            else
+            {
+                var directory = SelectCopiesFolder();
+                if (directory is not null)
+                    await RunQuickActionAsync(async () =>
+                    {
+                        _viewModel.ConfigureAutomaticCopies(directory);
+                        await _viewModel.RefreshLibraryAsync();
+                    });
+            }
+        }
+        finally
+        {
+            AutomaticCopiesToggle.GetBindingExpression(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.UpdateTarget();
+            AutomaticCopiesToggle.IsEnabled = true;
+        }
+    }
+
     private static InvalidOperationException CalibrationDisabled() =>
         new("Engineering calibration features are disabled in this production configuration.");
 
@@ -54,6 +103,7 @@ public partial class MainWindow : Window
         OpenImgOptions options)
     {
         InitializeComponent();
+        Helpers.WindowWorkArea.Attach(this);
         _viewModel = viewModel;
         _gptWebClient = gptWebClient;
         _gptWebClient.ResultStageChanged += OnGptResultStageChanged;

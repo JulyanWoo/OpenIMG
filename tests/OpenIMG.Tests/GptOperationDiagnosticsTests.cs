@@ -107,4 +107,24 @@ public sealed class GptOperationDiagnosticsTests
         Assert.DoesNotContain("PRIVATE_PROMPT", report);
         Assert.DoesNotContain("private.invalid", report);
     }
+
+    [Fact]
+    public void UploadEvidenceReportsMenuProgressWithoutFilePathsOrBrowserData()
+    {
+        var diagnostics = new GptOperationDiagnostics();
+        diagnostics.ObserveUpload(new OpenIMG.Application.Abstractions.AI.GptAttachmentUploadSpikeResult
+        {
+            FailureStage = "AttachmentUi", UploadMenuChoiceObserved = true,
+            UploadMenuChoiceClicked = true, FileInputCountAfter = 2,
+            TestFilePath = "PRIVATE_PHOTO_PATH", ExactCdpError = "PRIVATE_BROWSER_DATA",
+            FrameDiagnostics = ["PRIVATE_FRAME_URL"], FailureReason = "PRIVATE_PAGE_TEXT"
+        });
+        diagnostics.Stage("AttachmentUploadFailed");
+        var report = JsonSerializer.Serialize(diagnostics.Snapshot());
+        Assert.Contains("\"menuChoiceObserved\":true", report);
+        Assert.Contains("\"menuChoiceClicked\":true", report);
+        Assert.Contains("\"inputCountAfter\":2", report);
+        Assert.Contains("AttachmentUploadFailed", report);
+        Assert.DoesNotContain("PRIVATE_", report);
+    }
 }

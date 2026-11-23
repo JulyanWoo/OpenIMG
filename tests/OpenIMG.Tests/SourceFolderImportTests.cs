@@ -18,6 +18,35 @@ namespace OpenIMG.Tests;
 public sealed class SourceFolderImportTests
 {
     [Fact]
+    [Trait("Category", TestCategories.Unit)]
+    public async Task AutomaticRetrySwitchCommandUpdatesQueueAndPersistsBothToggleStates()
+    {
+        var workspace = TestArtifactWorkspace.Create("retry-switch-command");
+        var options = new OpenImgOptions { SettingsPath = Path.Combine(workspace, "settings.json") };
+        var repository = new InMemoryAssetRepository();
+        var queue = new NoOpProcessingQueue();
+        var monitor = new ProjectSourceFolderMonitor(NullLogger<ProjectSourceFolderMonitor>.Instance);
+        using var viewModel = new MainViewModel(new InMemoryProjectRepository(new Project()), repository,
+            new FileSystemService(), queue, null!, monitor,
+            new ProjectSourceImageImporter(repository, new FileSystemService(), NullLogger<ProjectSourceImageImporter>.Instance),
+            options, NullLogger<MainViewModel>.Instance,
+            new OpenIMG.Application.Restoration.ImageRetryService(repository), new ResultCopyService(new FileSystemService()));
+        try
+        {
+            await viewModel.ToggleAutomaticRetryCommand.ExecuteAsync(null);
+            Assert.True(viewModel.AutomaticRetryEnabled);
+            Assert.True(queue.AutomaticRetryEnabled);
+            Assert.Contains("activado", viewModel.AutomaticRetryLabel);
+            Assert.True(OpenIMG.Infrastructure.Configuration.SettingsService.LoadOrCreateSettings(options.SettingsPath).AutomaticRetryEnabled);
+            await viewModel.ToggleAutomaticRetryCommand.ExecuteAsync(null);
+            Assert.False(viewModel.AutomaticRetryEnabled);
+            Assert.False(queue.AutomaticRetryEnabled);
+            Assert.False(OpenIMG.Infrastructure.Configuration.SettingsService.LoadOrCreateSettings(options.SettingsPath).AutomaticRetryEnabled);
+        }
+        finally { Directory.Delete(workspace, true); }
+    }
+
+    [Fact]
     [Trait("Category", TestCategories.Integration)]
     public async Task ImageAddedToWatchedFolderIsImportedIntoTheOpenLibrary()
     {
@@ -173,6 +202,8 @@ public sealed class SourceFolderImportTests
     {
         public bool IsRunning => false;
         public bool IsPaused => false;
+        public bool AutomaticRetryEnabled { get; private set; }
+        public Task SetAutomaticRetryAsync(bool enabled) { AutomaticRetryEnabled = enabled; return Task.CompletedTask; }
         public ImageAsset? CurrentProcessingAsset => null;
         public string CurrentStatusMessage => "Idle";
         public int TotalItems => 0;

@@ -11,7 +11,7 @@ $resultsRoot = Join-Path $repoRoot 'artifacts/gpt-generation-tests/results'
 if ($LASTEXITCODE -ne 0) { throw 'The offline GPT generation runner failed to build.' }
 
 $runner = Join-Path $buildRoot 'bin/OpenIMG.AutomationCandidates/debug/OpenIMG.AutomationCandidates.dll'
-foreach ($scenario in @('thinking-zero', 'route-only', 'thinking-stabilization', 'thinking-long', 'provisional-route', 'provisional-route-encoded')) {
+foreach ($scenario in @('thinking-zero', 'route-only', 'thinking-stabilization', 'thinking-long', 'provisional-route', 'provisional-route-encoded', 'two-options-choice', 'two-options-choice-en')) {
     & dotnet $runner webview (Join-Path $resultsRoot "$scenario.json") $scenario
     if ($LASTEXITCODE -ne 0) { throw "Offline GPT generation case failed: $scenario" }
 }

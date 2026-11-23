@@ -7,6 +7,43 @@ namespace OpenIMG.App.Controls;
 
 public partial class ImageComparisonSlider : UserControl
 {
+    private bool _panToolEnabled;
+
+    private void OnPanToolClicked(object sender, RoutedEventArgs e)
+    {
+        _panToolEnabled = !_panToolEnabled;
+        if (_panToolEnabled) PanToolButton.Background = (Brush)FindResource("AccentBrush");
+        else PanToolButton.ClearValue(Control.BackgroundProperty);
+        Cursor = _panToolEnabled ? Cursors.Hand : Cursors.Arrow;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(PanToolButton, _panToolEnabled ? "Activo" : "Inactivo");
+    }
+
+    private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_panToolEnabled || _zoom <= 1.0 || ViewerToolbar.IsMouseOver) return;
+        _isPanning = true;
+        _lastPanPosition = e.GetPosition(this);
+        Mouse.Capture(this);
+        Cursor = Cursors.SizeAll;
+        e.Handled = true;
+    }
+
+    private void OnPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isPanning || !_panToolEnabled) return;
+        _isPanning = false;
+        Mouse.Capture(null);
+        Cursor = Cursors.Hand;
+        e.Handled = true;
+    }
+
+    private void OnExpandClicked(object sender, RoutedEventArgs e)
+    {
+        var window = Window.GetWindow(this);
+        if (window is null) return;
+        if (window.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(window);
+        else SystemCommands.MaximizeWindow(window);
+    }
     private bool _isDragging;
     private bool _isPanning;
     private double _splitPosition = 0.5; // 0.0 to 1.0
@@ -173,7 +210,7 @@ public partial class ImageComparisonSlider : UserControl
 
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isPanning || e.RightButton != MouseButtonState.Pressed)
+        if (!_isPanning || (e.RightButton != MouseButtonState.Pressed && (!_panToolEnabled || e.LeftButton != MouseButtonState.Pressed)))
             return;
 
         var current = e.GetPosition(this);

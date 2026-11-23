@@ -84,6 +84,7 @@ calibration/
 /LICENSE_DECISION_REQUIRED.md
 /docs/GPT_LIVE_*.md
 /docs/GPT_GENERATION_WAIT_FIX.md
+/design-qa.md
 
 ## Local tool caches and browser recordings
 node_modules/

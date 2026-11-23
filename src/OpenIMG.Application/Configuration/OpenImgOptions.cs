@@ -14,6 +14,8 @@ public class OpenImgOptions
     public string GptWebView2ProfilePath { get; set; } = string.Empty;
     public string DefaultOutputDirectory { get; set; } = string.Empty;
     public bool AutomaticResultCopyEnabled { get; set; }
+    public bool AutomaticRetryEnabled { get; set; }
+    public int AutomaticRetryDelaySeconds { get; set; } = 15;
     public string AutomaticResultCopyDirectory { get; set; } = string.Empty;
     public string LogsDirectory { get; set; } = string.Empty;
     public string SettingsPath { get; set; } = string.Empty;
@@ -79,6 +81,8 @@ public class OpenImgOptions
     public int DownloadTimeoutSeconds { get; set; } = 60;
 
     // Prompt templates & versions
+    // Application budget for the GPT product flow, not a provider-advertised limit.
+    public int RestorationPromptMaxCharacters { get; set; } = 32000;
     public string AnalysisPromptVersion { get; set; } = "analysis-v4";
     public string RestorationPromptVersion { get; set; } = "restoration-v4";
     public string ValidationPromptVersion { get; set; } = "validation-v4";

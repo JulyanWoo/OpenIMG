@@ -766,11 +766,15 @@ The JSON must follow this exact schema:
         }
 
         var finalPrompt = sb.ToString();
-        const int MaxSafePromptCharacters = 14000;
-        if (finalPrompt.Length > MaxSafePromptCharacters)
+        // Product calls carry their configured budget. Keep the historical limit
+        // for legacy callers without options; never trim structural instructions.
+        var maxPromptCharacters = options?.RestorationPromptMaxCharacters ?? 14000;
+        if (maxPromptCharacters <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "RestorationPromptMaxCharacters must be positive.");
+        if (finalPrompt.Length > maxPromptCharacters)
         {
             throw new InvalidOperationException(
-                $"PromptComplexityExceeded: Compacted restoration prompt length ({finalPrompt.Length} chars) exceeds the safe Gemini generation budget of {MaxSafePromptCharacters} characters.");
+                $"PromptComplexityExceeded: Restoration prompt length ({finalPrompt.Length} chars) exceeds the configured generation budget of {maxPromptCharacters} characters.");
         }
 
         return finalPrompt;

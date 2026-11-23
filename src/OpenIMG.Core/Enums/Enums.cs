@@ -106,3 +106,4 @@ public enum ValidationEvidenceCategory
     ImageQuality,
     Diagnostic
 }
+

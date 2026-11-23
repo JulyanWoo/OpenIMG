@@ -4,10 +4,12 @@ using OpenIMG.Application.Abstractions.Persistence;
 using OpenIMG.Core.Entities;
 using OpenIMG.Core.Enums;
 using OpenIMG.Application.Policies;
+using OpenIMG.Application.Configuration;
+using OpenIMG.Application.Restoration;
 
 namespace OpenIMG.Application.Orchestration;
 
-public class ProcessingQueue : IProcessingQueue
+public partial class ProcessingQueue : IProcessingQueue
 {
     private readonly IImageProcessingOrchestrator _orchestrator;
     private readonly IImageAssetRepository _assetRepository;
@@ -19,7 +21,7 @@ public class ProcessingQueue : IProcessingQueue
     private CancellationTokenSource? _currentItemCts;
     private Task? _queueLoopTask;
     private bool _isRunning;
-    private bool _isPaused;
+    private volatile bool _isPaused;
     private bool _isResetting;
     private ImageAsset? _currentProcessingAsset;
     private string _currentStatusMessage = "Queue idle";
@@ -40,12 +42,16 @@ public class ProcessingQueue : IProcessingQueue
         IImageProcessingOrchestrator orchestrator,
         IImageAssetRepository assetRepository,
         IProjectRepository projectRepository,
-        ILogger<ProcessingQueue> logger)
+        ILogger<ProcessingQueue> logger,
+        OpenImgOptions? options = null)
     {
         _orchestrator = orchestrator;
         _assetRepository = assetRepository;
         _projectRepository = projectRepository;
         _logger = logger;
+        // The optional argument preserves historical test/engineering callers.
+        _automaticRetryEnabled = options?.AutomaticRetryEnabled == true;
+        _automaticRetryDelaySeconds = Math.Clamp(options?.AutomaticRetryDelaySeconds ?? 15, 1, 60);
     }
 
     public async Task StartAsync(Guid projectId, CancellationToken cancellationToken = default)
@@ -273,96 +279,151 @@ public class ProcessingQueue : IProcessingQueue
                     continue;
                 }
 
-                var project = await _projectRepository.GetByIdAsync(projectId, cancellationToken);
-                if (project == null)
-                {
-                    _logger.LogError("Project {ProjectId} not found in database", projectId);
-                    break;
-                }
-
-                // Query pending or in-progress items that were interrupted across restarts
-                var pendingAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Pending, cancellationToken);
-                var analyzingAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Analyzing, cancellationToken);
-                var restoringAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Restoring, cancellationToken);
-                var localValAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.LocalValidation, cancellationToken);
-                var remoteValAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.RemoteValidation, cancellationToken);
-
-                var allEligible = analyzingAssets
-                    .Concat(restoringAssets)
-                    .Concat(localValAssets)
-                    .Concat(remoteValAssets)
-                    .Concat(pendingAssets)
-                    .GroupBy(a => a.Id)
-                    .Select(g => g.First())
-                    .ToList();
-
-                _totalItems = allEligible.Count;
-                if (allEligible.Count == 0)
-                {
-                    _logger.LogInformation("Queue completed: no further pending items for project {ProjectId}", projectId);
-                    _currentStatusMessage = "All images processed.";
-                    break;
-                }
-
-                var nextAsset = allEligible.First();
-                _currentProcessingAsset = nextAsset;
-                _currentItemCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
                 try
                 {
-                    NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, "Starting processing", 1);
-
-                    var result = await _orchestrator.ProcessAssetAsync(
-                        project,
-                        nextAsset,
-                        step => NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, step, 1),
-                        _currentItemCts.Token);
-
-                    _processedItems++;
-                    _currentProcessingAsset = null;
-                    NotifyProgress(
-                        nextAsset.Id,
-                        nextAsset.OriginalFileName,
-                        $"Processing finished: {result.Decision}",
-                        1,
-                        isTerminal: true);
-                    if (result.QueuePauseRequested)
+                    var project = await _projectRepository.GetByIdAsync(projectId, cancellationToken);
+                    if (project == null)
                     {
-                        _isPaused = true;
-                        NotifyStateChanged(result.ErrorMessage ?? "GPT reported a warning or provider failure; the queue is paused before the next image.");
+                        throw new InvalidOperationException("The queued project is unavailable.");
+                    }
+
+                    // Query pending or in-progress items that were interrupted across restarts
+                    var pendingAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Pending, cancellationToken);
+                    var analyzingAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Analyzing, cancellationToken);
+                    var restoringAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.Restoring, cancellationToken);
+                    var localValAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.LocalValidation, cancellationToken);
+                    var remoteValAssets = await _assetRepository.GetByProjectIdAsync(projectId, ImageProcessingStatus.RemoteValidation, cancellationToken);
+
+                    var allEligible = analyzingAssets
+                        .Concat(restoringAssets)
+                        .Concat(localValAssets)
+                        .Concat(remoteValAssets)
+                        .Concat(pendingAssets)
+                        .GroupBy(a => a.Id)
+                        .Select(g => g.First())
+                        .ToList();
+
+                    if (_automaticRetryEnabled)
+                    {
+                        var historical = await _assetRepository.GetByProjectIdAsync(projectId, cancellationToken: cancellationToken);
+                        allEligible.AddRange(historical.Where(asset =>
+                            (asset.Status is ImageProcessingStatus.Failed or ImageProcessingStatus.NeedsReview ||
+                                ImageWorkState.IsProcessing(asset.Status)) &&
+                            ImageWorkState.LatestAvailableAttempt(asset) is null &&
+                            allEligible.All(current => current.Id != asset.Id)));
+                    }
+
+                    _totalItems = allEligible.Count;
+                    if (allEligible.Count == 0)
+                    {
+                        _logger.LogInformation("Queue completed: no further pending items for project {ProjectId}", projectId);
+                        _currentStatusMessage = "All images processed.";
+                        break;
+                    }
+
+                    var nextAsset = allEligible.First();
+                    // Pending resets only the per-run attempt budget. Attempts and
+                    // submission checkpoints remain attached and recovery stays authoritative.
+                    if (_automaticRetryEnabled && nextAsset.Status is ImageProcessingStatus.Failed or ImageProcessingStatus.NeedsReview)
+                    {
+                        nextAsset.Status = ImageProcessingStatus.Pending;
+                        await _assetRepository.UpdateAsync(nextAsset, cancellationToken);
+                    }
+                    _currentProcessingAsset = nextAsset;
+                    _currentItemCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+                    try
+                    {
+                        NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, "Starting processing", 1);
+
+                        var result = await _orchestrator.ProcessAssetAsync(
+                            project,
+                            nextAsset,
+                            step => NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, step, 1),
+                            _currentItemCts.Token);
+
+                        _currentProcessingAsset = null;
+                        NotifyProgress(
+                            nextAsset.Id,
+                            nextAsset.OriginalFileName,
+                            $"Processing finished: {result.Decision}",
+                            1,
+                            isTerminal: true);
+                        var missingResult = !result.Success &&
+                            (string.IsNullOrWhiteSpace(result.OutputPath) || !File.Exists(result.OutputPath));
+                        if (_automaticRetryEnabled && (missingResult || result.QueuePauseRequested))
+                        {
+                            if (await WaitForAutomaticRetryAsync(nextAsset.Id, cancellationToken))
+                            {
+                                if (missingResult) await RetryAssetAsync(nextAsset.Id, cancellationToken);
+                                else _processedItems++;
+                            }
+                            else
+                                _isPaused = true;
+                        }
+                        else if (result.QueuePauseRequested)
+                        {
+                            _isPaused = true;
+                            NotifyStateChanged(result.ErrorMessage ?? "GPT reported a warning or provider failure; the queue is paused before the next image.");
+                        }
+                        else
+                        {
+                            _processedItems++;
+                            _automaticRetryCounts.Remove(nextAsset.Id);
+                        }
+                    }
+                    catch (OperationCanceledException) when (_currentItemCts.IsCancellationRequested)
+                    {
+                        _logger.LogInformation("Item {FileName} was cancelled", nextAsset.OriginalFileName);
+                        var generationMayExist = nextAsset.ProcessingJobs
+                            .SelectMany(job => job.Attempts)
+                            .Any(attempt => ProviderOperationRecoveryPolicy.MayHaveSubmittedGeneration(attempt.ProviderOperationState));
+                        nextAsset.Status = generationMayExist
+                            ? ImageProcessingStatus.NeedsReview
+                            : cancellationToken.IsCancellationRequested
+                                ? ImageProcessingStatus.Pending
+                                : ImageProcessingStatus.Cancelled;
+                        await _assetRepository.UpdateAsync(nextAsset, CancellationToken.None);
+                        var progressMessage = generationMayExist
+                            ? "GPT operation requires recovery review"
+                            : cancellationToken.IsCancellationRequested
+                                ? "Interrupted work saved for resume"
+                                : "Processing cancelled";
+                        NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, progressMessage, 1, isTerminal: true);
+                        if (!cancellationToken.IsCancellationRequested)
+                        {
+                            _isPaused = true;
+                            NotifyStateChanged("Operación cancelada por el usuario. Continúa la cola cuando quieras.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Unexpected error processing {FileName}", nextAsset.OriginalFileName);
+                        nextAsset.Status = ImageProcessingStatus.Failed;
+                        await _assetRepository.UpdateAsync(nextAsset, CancellationToken.None);
+                        NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, "Processing failed; see logs", 1, isTerminal: true);
+                        if (_automaticRetryEnabled)
+                        {
+                            if (await WaitForAutomaticRetryAsync(nextAsset.Id, cancellationToken))
+                                await RetryAssetAsync(nextAsset.Id, cancellationToken);
+                            else
+                                _isPaused = true;
+                        }
+                    }
+                    finally
+                    {
+                        _currentItemCts?.Dispose();
+                        _currentItemCts = null;
+                        _currentProcessingAsset = null;
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                    _logger.LogInformation("Item {FileName} was cancelled", nextAsset.OriginalFileName);
-                    var generationMayExist = nextAsset.ProcessingJobs
-                        .SelectMany(job => job.Attempts)
-                        .Any(attempt => ProviderOperationRecoveryPolicy.MayHaveSubmittedGeneration(attempt.ProviderOperationState));
-                    nextAsset.Status = generationMayExist
-                        ? ImageProcessingStatus.NeedsReview
-                        : cancellationToken.IsCancellationRequested
-                            ? ImageProcessingStatus.Pending
-                            : ImageProcessingStatus.Cancelled;
-                    await _assetRepository.UpdateAsync(nextAsset, CancellationToken.None);
-                    var progressMessage = generationMayExist
-                        ? "GPT operation requires recovery review"
-                        : cancellationToken.IsCancellationRequested
-                            ? "Interrupted work saved for resume"
-                            : "Processing cancelled";
-                    NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, progressMessage, 1, isTerminal: true);
-                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Unexpected error processing {FileName}", nextAsset.OriginalFileName);
-                    nextAsset.Status = ImageProcessingStatus.Failed;
-                    await _assetRepository.UpdateAsync(nextAsset, CancellationToken.None);
-                    NotifyProgress(nextAsset.Id, nextAsset.OriginalFileName, "Processing failed; see logs", 1, isTerminal: true);
-                }
-                finally
-                {
-                    _currentItemCts?.Dispose();
-                    _currentItemCts = null;
-                    _currentProcessingAsset = null;
+                    _logger.LogError(ex, "Queue pass failed");
+                    if (!_automaticRetryEnabled) throw;
+                    if (!await WaitForAutomaticRetryAsync(Guid.Empty, cancellationToken))
+                        _isPaused = true;
                 }
             }
         }

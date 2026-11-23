@@ -420,7 +420,26 @@ public sealed partial class GptWebClient : IGptWebClient
         int expectedInitialCount,
         CancellationToken cancellationToken) =>
         InvokeOnWebViewDispatcherAsync(
-            () => RunImageAttachmentUploadSpikeOnUiThreadAsync(imagePath, expectedInitialCount, cancellationToken),
+            async () =>
+            {
+                try
+                {
+                    var upload = await RunImageAttachmentUploadSpikeOnUiThreadAsync(imagePath, expectedInitialCount, cancellationToken);
+                    _diagnostics.ObserveUpload(upload);
+                    ReportResultStage(upload.AttachmentReady ? "AttachmentUploaded" : "AttachmentUploadFailed");
+                    return upload;
+                }
+                catch (OperationCanceledException)
+                {
+                    ReportResultStage("AttachmentUploadCancelled");
+                    throw;
+                }
+                catch
+                {
+                    ReportResultStage("AttachmentUploadFailed");
+                    throw;
+                }
+            },
             cancellationToken);
 
     private async Task<GptAttachmentUploadSpikeResult> RunImageAttachmentUploadSpikeOnUiThreadAsync(
@@ -504,6 +523,13 @@ public sealed partial class GptWebClient : IGptWebClient
         if (addButton == null || ScoreAttachmentButton(addButton) <= 0)
             return result with { FailureStage = "AttachmentUi", FailureReason = "No visible ChatGPT attachment/add button was identified." };
 
+        bool IsActiveUploadChoice(GptAttachmentButtonDiagnostic item) =>
+            item.ElementToken != addButton.ElementToken && IsUploadMenuChoice(item) &&
+            (item.InMenu || string.Equals(item.Role, "menuitem", StringComparison.OrdinalIgnoreCase) ||
+             !item.InComposerForm && !before.MenuItems.Any(previous => previous.ElementToken == item.ElementToken));
+        var menuAlreadyOpen = before.MenuItems.Any(IsActiveUploadChoice);
+        result = result with { UploadMenuAlreadyOpen = menuAlreadyOpen };
+
         var core = _webView?.CoreWebView2;
         if (core == null)
             return result with { FailureStage = "ProviderNotVisible", FailureReason = "GPT CoreWebView2 detached before opening attachment UI." };
@@ -523,23 +549,26 @@ public sealed partial class GptWebClient : IGptWebClient
 
             // Dispatch a real pointer click at the visible ChatGPT control. This
             // activates its ordinary menu/file-input flow without creating DOM.
-            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
+            if (!menuAlreadyOpen)
             {
-                type = "mousePressed", x = addButton.X + addButton.Width / 2,
-                y = addButton.Y + addButton.Height / 2, button = "left", clickCount = 1
-            }));
-            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
-            {
-                type = "mouseReleased", x = addButton.X + addButton.Width / 2,
-                y = addButton.Y + addButton.Height / 2, button = "left", clickCount = 1
-            }));
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
+                {
+                    type = "mousePressed", x = addButton.X + addButton.Width / 2,
+                    y = addButton.Y + addButton.Height / 2, button = "left", clickCount = 1
+                }));
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
+                {
+                    type = "mouseReleased", x = addButton.X + addButton.Width / 2,
+                    y = addButton.Y + addButton.Height / 2, button = "left", clickCount = 1
+                }));
+            }
 
             var afterButtonClick = await ReadAttachmentUiSnapshotAsync(cancellationToken);
             // ChatGPT renders the attachment menu asynchronously. The click can
             // be accepted before the upload choice exists in the DOM.
-            var menuDeadline = DateTimeOffset.UtcNow.AddSeconds(3);
+            var menuDeadline = DateTimeOffset.UtcNow.AddSeconds(5);
             while (!fileChooserOpened.Task.IsCompleted &&
-                   !afterButtonClick.MenuItems.Any(IsUploadMenuChoice) &&
+                   !afterButtonClick.MenuItems.Any(IsActiveUploadChoice) &&
                    DateTimeOffset.UtcNow < menuDeadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -548,31 +577,28 @@ public sealed partial class GptWebClient : IGptWebClient
             }
             result = result with
             {
-                AttachmentUiActivated = afterButtonClick.MenuItems.Count > 0 || afterButtonClick.Inputs.Count > before.Inputs.Count || fileChooserOpened.Task.IsCompleted,
+                AttachmentUiActivated = afterButtonClick.MenuItems.Any(IsActiveUploadChoice) || afterButtonClick.Inputs.Count > before.Inputs.Count || fileChooserOpened.Task.IsCompleted,
+                UploadMenuChoiceObserved = afterButtonClick.MenuItems.Any(IsActiveUploadChoice),
                 FileInputCountAfter = afterButtonClick.Inputs.Count,
                 FileInputsAfter = afterButtonClick.Inputs
             };
 
             var uploadChoiceClicked = false;
-            if (!fileChooserOpened.Task.IsCompleted && afterButtonClick.MenuItems.Count > 0)
+            while (!fileChooserOpened.Task.IsCompleted && !uploadChoiceClicked && DateTimeOffset.UtcNow < menuDeadline)
             {
                 var uploadChoice = afterButtonClick.MenuItems
-                    .Where(IsUploadMenuChoice)
+                    .Where(IsActiveUploadChoice)
                     .OrderByDescending(ScoreUploadMenuChoice)
                     .FirstOrDefault();
-                if (uploadChoice != null)
+                if (uploadChoice != null && await ActivateLocalUploadChoiceAsync(core, uploadChoice, cancellationToken))
                 {
-                    await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
-                    {
-                        type = "mousePressed", x = uploadChoice.X + uploadChoice.Width / 2,
-                        y = uploadChoice.Y + uploadChoice.Height / 2, button = "left", clickCount = 1
-                    }));
-                    await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new
-                    {
-                        type = "mouseReleased", x = uploadChoice.X + uploadChoice.Width / 2,
-                        y = uploadChoice.Y + uploadChoice.Height / 2, button = "left", clickCount = 1
-                    }));
                     uploadChoiceClicked = true;
+                    result = result with { UploadMenuChoiceClicked = true };
+                }
+                else
+                {
+                    await Task.Delay(100, cancellationToken);
+                    afterButtonClick = await ReadAttachmentUiSnapshotAsync(cancellationToken);
                 }
             }
 
@@ -582,6 +608,7 @@ public sealed partial class GptWebClient : IGptWebClient
             try
             {
                 var chooserEvent = await fileChooserOpened.Task.WaitAsync(TimeSpan.FromSeconds(8), cancellationToken);
+                result = result with { NativeFileChooserObserved = true };
                 using var chooserDocument = JsonDocument.Parse(chooserEvent);
                 var chooserRoot = chooserDocument.RootElement;
                 backendNodeId = chooserRoot.TryGetProperty("backendNodeId", out var backendNodeElement) ? backendNodeElement.GetInt64() : 0;
@@ -591,8 +618,9 @@ public sealed partial class GptWebClient : IGptWebClient
             catch (TimeoutException)
             {
                 var finalSnapshot = await ReadAttachmentUiSnapshotAsync(cancellationToken);
-                var fallbackInput = SelectUniqueFallbackFileInput(finalSnapshot.Inputs);
-                var inputAppearedAfterAction = finalSnapshot.Inputs.Count > before.Inputs.Count;
+                var fallbackInput = SelectUniqueFallbackFileInput(finalSnapshot.Inputs, before.Inputs);
+                var inputAppearedAfterAction = finalSnapshot.Inputs.Any(input => input.ElementToken is not null &&
+                    !before.Inputs.Any(previous => previous.ElementToken == input.ElementToken));
                 if ((!uploadChoiceClicked && !inputAppearedAfterAction) || fallbackInput is null)
                 {
                     return result with
@@ -601,9 +629,9 @@ public sealed partial class GptWebClient : IGptWebClient
                         FileInputCountAfter = finalSnapshot.Inputs.Count,
                         FileInputsAfter = finalSnapshot.Inputs,
                         FailureStage = "AttachmentUi",
-                        FailureReason = fallbackInput is null
-                            ? "The upload menu opened, but no unique connected, enabled image input could be identified safely."
-                            : "The upload action was not confirmed; OpenIMG did not assign a file to the page."
+                        FailureReason = !uploadChoiceClicked && !inputAppearedAfterAction
+                            ? "No actionable upload choice appeared after Add. No file was assigned and no prompt was sent."
+                            : "Upload was activated, but no unique enabled file input could be resolved. No prompt was sent."
                     };
                 }
 
@@ -1163,16 +1191,21 @@ public sealed partial class GptWebClient : IGptWebClient
         return attributes;
     }
 
-    private static GptFileInputDiagnostic? SelectUniqueFallbackFileInput(IReadOnlyCollection<GptFileInputDiagnostic> inputs)
+    private static GptFileInputDiagnostic? SelectUniqueFallbackFileInput(
+        IReadOnlyCollection<GptFileInputDiagnostic> inputs, IReadOnlyCollection<GptFileInputDiagnostic> before)
     {
-        var liveInputs = inputs.Where(input => input.Connected && !input.Disabled).ToArray();
-        var imageInputs = liveInputs.Where(input => AcceptsImage(input.Accept)).ToArray();
-        return imageInputs.Length == 1 ? imageInputs[0] : null;
+        var candidates = inputs.Where(input => input.Connected && !input.Disabled && !input.Directory && AcceptsImage(input.Accept)).ToArray();
+        if (candidates.Length == 1) return candidates[0];
+        var added = candidates.Where(input => input.ElementToken is not null &&
+            !before.Any(previous => previous.ElementToken == input.ElementToken)).ToArray();
+        if (added.Length == 1) return added[0];
+        var scoped = (added.Length > 0 ? added : candidates).Where(input => input.InComposerForm).ToArray();
+        return scoped.Length == 1 ? scoped[0] : null;
     }
 
     private static bool AcceptsImage(string? accept) =>
-        !string.IsNullOrWhiteSpace(accept) && accept.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Any(value => value.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ||
+        string.IsNullOrWhiteSpace(accept) || accept.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Any(value => value is "*" or "*/*" || value.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ||
                 value.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
                 value.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
                 value.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
@@ -1189,7 +1222,9 @@ public sealed partial class GptWebClient : IGptWebClient
         cancellationToken.ThrowIfCancellationRequested();
         var evaluation = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
         {
-            expression = GptDomAdapter.GetFileInputAtScript(expectedInput.Index),
+            expression = "(function(){var input=" + GptDomAdapter.GetFileInputAtScript(expectedInput.Index) +
+                ";return input?.isConnected && !input.disabled && input.__openimgUploadToken===" +
+                JsonSerializer.Serialize(expectedInput.ElementToken) + "?input:null;})()",
             returnByValue = false,
             awaitPromise = false
         }));
@@ -1217,6 +1252,7 @@ public sealed partial class GptWebClient : IGptWebClient
         if (!string.Equals(nodeName, "INPUT", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(type, "file", StringComparison.OrdinalIgnoreCase) ||
             attributes.ContainsKey("disabled") ||
+            attributes.ContainsKey("webkitdirectory") || attributes.ContainsKey("directory") ||
             !string.Equals(accept, expectedInput.Accept, StringComparison.OrdinalIgnoreCase) ||
             !node.TryGetProperty("backendNodeId", out var backendNodeIdElement) ||
             !backendNodeIdElement.TryGetInt64(out var backendNodeId) || backendNodeId <= 0)
@@ -1236,16 +1272,40 @@ public sealed partial class GptWebClient : IGptWebClient
 
     private static bool IsUploadMenuChoice(GptAttachmentButtonDiagnostic item)
     {
-        var label = string.Join(" ", item.AriaLabel, item.Title, item.Text);
-        return System.Text.RegularExpressions.Regex.IsMatch(label, "upload|subir|cargar|choose file|select file|computer|equipo|ordenador|desde el dispositivo|archivo", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var labels = new[] { item.AriaLabel, item.Title, item.Text };
+        var allText = string.Join(" ", labels);
+        if (System.Text.RegularExpressions.Regex.IsMatch(allText, @"biblioteca|library|dropbox|onedrive|google drive|cloud|nube", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return false;
+        // Descriptive subtitles can mention files/computer for remote libraries.
+        // Only an affirmative upload caption identifies the local-file action.
+        return labels.Where(label => !string.IsNullOrWhiteSpace(label)).Any(label =>
+            System.Text.RegularExpressions.Regex.IsMatch(label!.Trim(),
+                @"^(?:upload\b|subir\b|cargar\b|(?:choose|select) (?:a )?file\b|(?:seleccionar|elegir|buscar) (?:archivo|foto|imagen)|(?:add|attach) (?:photos|images|files)\b|(?:añadir|agregar|adjuntar) (?:fotos|archivos|im[aá]genes)\b|from (?:computer|device)\b|desde (?:el )?(?:equipo|ordenador|dispositivo)\b)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+    }
+
+    private static async Task<bool> ActivateLocalUploadChoiceAsync(
+        CoreWebView2 core, GptAttachmentButtonDiagnostic choice, CancellationToken ct)
+    {
+        var raw = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+        {
+            expression = GptDomAdapter.GetUploadMenuActivationScript(choice.ElementToken, choice.AriaLabel, choice.Title, choice.Text),
+            returnByValue = true,
+            userGesture = true
+        })).WaitAsync(ct);
+        using var result = JsonDocument.Parse(raw);
+        return !result.RootElement.TryGetProperty("exceptionDetails", out _) &&
+            result.RootElement.TryGetProperty("result", out var remote) &&
+            remote.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.True;
     }
 
     private static int ScoreUploadMenuChoice(GptAttachmentButtonDiagnostic item)
     {
         var label = string.Join(" ", item.AriaLabel, item.Title, item.Text).ToLowerInvariant();
-        if (label.Contains("computer") || label.Contains("equipo") || label.Contains("ordenador") || label.Contains("device")) return 5;
-        if (label.Contains("upload") || label.Contains("subir") || label.Contains("cargar")) return 3;
-        return 1;
+        var menuBonus = string.Equals(item.Role, "menuitem", StringComparison.OrdinalIgnoreCase) ? 10 : 0;
+        if (label.Contains("computer") || label.Contains("equipo") || label.Contains("ordenador") || label.Contains("device")) return menuBonus + 5;
+        if (label.Contains("upload") || label.Contains("subir") || label.Contains("cargar")) return menuBonus + 3;
+        return menuBonus + 1;
     }
 
     private static string SanitizeFrameUrl(string? value)

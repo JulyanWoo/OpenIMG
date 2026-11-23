@@ -188,6 +188,7 @@ public class ImageProcessingOrchestrator : IImageProcessingOrchestrator
         }
 
         var cachedLocalContractIsCurrent = localContract != null &&
+            localContract.Status is not (LocalAnalysisStatus.Failed or LocalAnalysisStatus.ModelUnavailable) &&
             string.Equals(localContract.SourceSha256, sourceHashBefore, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(localContract.AuthorityPolicyVersion, LocalContractConflictDetector.CurrentAuthorityPolicyVersion, StringComparison.Ordinal);
         if (!cachedLocalContractIsCurrent)
@@ -307,6 +308,9 @@ public class ImageProcessingOrchestrator : IImageProcessingOrchestrator
                 analysisSource,
                 localCompaction?.Assemblies,
                 localCompaction?.IndividualCriticalRegionIds);
+
+            _logger.LogInformation("Restoration prompt prepared for {FileName}: {PromptCharacters} characters; configured budget {PromptCharacterBudget}.",
+                asset.OriginalFileName, prompt.Length, _options.RestorationPromptMaxCharacters);
 
             var generationOpId = recoveryAttempt?.ProviderOperationId ?? $"{asset.Id}_att{attemptNum}_{Guid.NewGuid():N}";
             var attempt = recoveryAttempt ?? new RestorationAttempt

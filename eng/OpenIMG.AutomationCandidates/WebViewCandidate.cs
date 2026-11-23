@@ -25,6 +25,8 @@ internal static class WebViewCandidate
         client.AttachWebView(browser.View);
         await browser.NavigateAsync("https://chatgpt.com/");
         var sends = 0;var downloaded = false;string? error = null;
+        var failedUploadReported = scenario is not ("attachment-ambiguous" or "attachment-directory");
+        var nativeUploadVerified = scenario != "attachment-native-menu";
         var generationRegression = scenario is "thinking-zero" or "thinking-long" or "thinking-stabilization" or "route-only" or "provisional-route" or "provisional-route-encoded";
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(generationRegression ? 45 : 15));
         var ct = limit.Token;
@@ -45,7 +47,18 @@ internal static class WebViewCandidate
             if (!await client.StartNewChatAsync(ct)) throw new InvalidOperationException("Fresh chat failed.");
             await fixture.Lifecycle.AdvanceAsync(ProviderOperationState.Ready, ct);
             var upload = await client.UploadSingleImageAsync(fixture.SourcePath, ct);
-            if (!upload.AttachmentReady) throw new InvalidOperationException("Fixture upload failed: " + upload.FailureStage);
+            if (scenario == "attachment-native-menu") nativeUploadVerified = upload.NativeFileChooserObserved && upload.FileInputCountBefore == 8;
+            if (!upload.AttachmentReady)
+            {
+                if (scenario is "attachment-ambiguous" or "attachment-directory")
+                {
+                    using var diagnostic = JsonDocument.Parse(await client.GetOperationDiagnosticsJsonAsync(ct));
+                    var transport = diagnostic.RootElement.GetProperty("operation").GetProperty("transport");
+                    failedUploadReported = transport.GetProperty("stage").GetString() == "AttachmentUploadFailed" &&
+                        !transport.GetProperty("upload").GetProperty("attachmentReady").GetBoolean();
+                }
+                throw new InvalidOperationException("Fixture upload failed: " + upload.FailureStage);
+            }
             await fixture.Lifecycle.AdvanceAsync(ProviderOperationState.AttachmentsUploaded, ct);
             if (!(await client.InsertAndVerifyPromptAsync(Program.Prompt, ct)).PromptContentVerified) throw new InvalidOperationException("Prompt verification failed.");
             await fixture.Lifecycle.AdvanceAsync(ProviderOperationState.PromptVerified, ct);
@@ -105,6 +118,9 @@ internal static class WebViewCandidate
                 var image = await waiting;
                 if (!image.GenerationCompleted) throw new InvalidOperationException(image.FailureReason);
                 await client.DownloadLatestGeneratedImageAsync(fixture.Context.GenerationOperationId, fixture.Destination, TimeSpan.FromSeconds(4), ct);
+                if (scenario is "two-options-choice" or "two-options-choice-en" or "three-options-preference" &&
+                    await browser.ExecuteAsync("sessionStorage.selectedOption==='0'&&sessionStorage.openedOption==='0'", ct) != "true")
+                    throw new InvalidOperationException("The first image must be selected and opened before downloading.");
             }
             await fixture.VerifyFileAsync();downloaded = true;
             if (generationRegression && (postSendNavigations != 0 || await browser.ExecuteAsync("String(sessionStorage.sends)", ct) != "\"1\""))
@@ -117,8 +133,14 @@ internal static class WebViewCandidate
         }
         finally { client.DetachAndCancel(); }
         var expected = Program.ExpectedDownload(scenario);
+        var libraryOpened = scenario is "attachment-library-choice" or "attachment-shifting-menu" or "attachment-library-only" &&
+            await browser.ExecuteAsync("sessionStorage.libraryOpened==='true'", CancellationToken.None) == "true";
+        if (libraryOpened) error = (error ?? "") + "; fixture library was opened instead of local upload";
         var expectedSends = Program.ExpectedSends(scenario);
         return new(scenario, downloaded == expected && sends == expectedSends && browser.Downloads <= 1 &&
+            !libraryOpened &&
+            failedUploadReported && nativeUploadVerified &&
+            (scenario != "active-warning" || error?.StartsWith("ProviderWarning:", StringComparison.Ordinal) == true) &&
             (expected ? browser.Downloads == 1 : !File.Exists(fixture.Destination)), downloaded, sends, browser.Downloads, fixture.Context.OperationState.ToString(), error);
     }
 }

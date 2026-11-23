@@ -21,3 +21,4 @@ public record SceneObject
     public bool IsRemovable { get; init; }
     public double Confidence { get; init; } = 1.0;
 }
+
