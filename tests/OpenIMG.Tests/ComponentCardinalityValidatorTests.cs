@@ -5,18 +5,23 @@ using OpenIMG.Infrastructure.ImageProcessing;
 namespace OpenIMG.Tests;
 public class ComponentCardinalityValidatorTests
 {
- [Theory][InlineData(1,1,false)][InlineData(1,2,true)][InlineData(4,4,false)][InlineData(4,5,true)]
+ [Theory][Trait("Category", TestCategories.Unit)][InlineData(1,1,false)][InlineData(1,2,true)][InlineData(4,4,false)][InlineData(4,5,true)]
  public void Counts_distinct_elongated_components(int expected,int actual,bool mismatch){var a=Temp();var b=Temp();try{Write(a,expected);Write(b,actual);var e=new OpenCvComponentCardinalityValidator().Validate(a,b,[C(expected,.9)]);Assert.Equal(mismatch,e.Any(x=>x.Type=="ComponentCardinalityMismatch"));if(mismatch)Assert.Equal(OpenIMG.Core.Enums.ValidationSeverity.Critical,e.Single().Severity);}finally{File.Delete(a);File.Delete(b);}}
- [Fact] public void Low_confidence_mismatch_is_warning(){var a=Temp();var b=Temp();try{Write(a,1);Write(b,2);Assert.Equal(OpenIMG.Core.Enums.ValidationSeverity.Warning,new OpenCvComponentCardinalityValidator().Validate(a,b,[C(1,.5)]).Single().Severity);}finally{File.Delete(a);File.Delete(b);}}
+ [Fact][Trait("Category", TestCategories.Unit)] public void Low_confidence_mismatch_is_warning(){var a=Temp();var b=Temp();try{Write(a,1);Write(b,2);Assert.Equal(OpenIMG.Core.Enums.ValidationSeverity.Warning,new OpenCvComponentCardinalityValidator().Validate(a,b,[C(1,.5)]).Single().Severity);}finally{File.Delete(a);File.Delete(b);}}
+#if OPENIMG_ENGINEERING
  [Fact]
+ [Trait("Category", TestCategories.Calibration)]
  public void AuditCurrentRestoredCandidateExtraction()
  {
-  var origPath = @"E:\IMAGENES TEST\20170521_151003.jpg";
-  var candBPath = @"d:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c-live\CAL01\candidate_B_gemini.png";
-  var candAPath = @"d:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c-live\CAL01\candidate_A_local.png";
-  if (!File.Exists(origPath) || !File.Exists(candBPath)) return;
-
-  var repoRoot = @"d:\IdeaProjects\PERSONAL\OpenIMG";
+  var repoRoot = TestArtifactWorkspace.FindRepoRoot();
+  var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");
+  var manifestItems = File.Exists(manifestPath)
+      ? System.Text.Json.JsonSerializer.Deserialize<List<CalibrationManifestItem>>(File.ReadAllText(manifestPath))
+      : null;
+  var origPath = manifestItems?.FirstOrDefault(item => item.CalibrationId == "CAL01")?.SourcePath;
+  var candBPath = Path.Combine(repoRoot, "calibration", "phase4c-live", "CAL01", "candidate_B_gemini.png");
+  var candAPath = Path.Combine(repoRoot, "calibration", "phase4c-live", "CAL01", "candidate_A_local.png");
+  if (string.IsNullOrWhiteSpace(origPath) || !File.Exists(origPath) || !File.Exists(candBPath)) return;
   var analysisJsonPath = Path.Combine(repoRoot, "calibration", "phase4c", "CAL01", "adapted_furniture_analysis.json");
   var analysis = System.Text.Json.JsonSerializer.Deserialize<FurnitureAnalysis>(File.ReadAllText(analysisJsonPath));
   if (analysis?.ComponentCardinalityConstraints == null || !analysis.ComponentCardinalityConstraints.Any(c => c.Strict))
@@ -35,8 +40,9 @@ public class ComponentCardinalityValidatorTests
       ?? new ComponentCardinalityConstraint { ConstraintId = "hw_cardinality_cal01", MinimumAllowedCount = 1, MaximumAllowedCount = 1, Strict = true, Confidence = 0.85 };
 
   var validator = new OpenCvComponentCardinalityValidator();
-  var diagA = Path.Combine(repoRoot, "calibration", "phase4c2", "diagnostics_A");
-  var diagB = Path.Combine(repoRoot, "calibration", "phase4c2", "diagnostics_B");
+  var outputRoot = TestArtifactWorkspace.Create("cardinality-historical-audit");
+  var diagA = Path.Combine(outputRoot, "diagnostics_A");
+  var diagB = Path.Combine(outputRoot, "diagnostics_B");
 
   var resB = validator.ValidateDetailed(origPath, candBPath, new[] { constraint }, diagB, "CAL01_historical_B");
   var resA = validator.ValidateDetailed(origPath, candAPath, new[] { constraint }, diagA, "CAL01_historical_A");
@@ -64,11 +70,14 @@ public class ComponentCardinalityValidatorTests
    }
   };
 
-  var valPath = Path.Combine(repoRoot, "calibration", "phase4c2", "cardinality_cal01_results.json");
+  var valPath = Path.Combine(outputRoot, "cardinality_cal01_results.json");
   File.WriteAllText(valPath, System.Text.Json.JsonSerializer.Serialize(cal01Results, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+  Directory.Delete(outputRoot, recursive: true);
  }
+#endif
 
  [Fact]
+ [Trait("Category", TestCategories.Unit)]
  public void Realistic_synthetic_fixture_with_seams_woodgrain_and_nested_contours_counts_accurately()
  {
      var origPath = Temp();

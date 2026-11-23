@@ -1,12 +1,49 @@
+using OpenIMG.Application.Analysis;
 using OpenIMG.Application.Configuration;
 using OpenIMG.Application.Prompts;
+using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
 using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class PromptCompilerTests
 {
+    [Theory]
+    [InlineData(14120)]
+    [InlineData(14360)]
+    [InlineData(14294)]
+    public void BuildRestorationPrompt_GptAcceptsLengthsReportedInLiveQueueLog(int length)
+    {
+        const string marker = "PRESERVE_FINAL_STRUCTURAL_DETAIL";
+        var analysis = new FurnitureAnalysis { GeometryDescription = marker };
+        var options = new OpenImgOptions();
+        var baseline = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+        analysis = new FurnitureAnalysis { GeometryDescription = new string('x', length - baseline.Length) + marker };
+
+        var prompt = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+
+        Assert.Equal(length, prompt.Length);
+        Assert.Contains(analysis.GeometryDescription, prompt);
+        Assert.EndsWith("The expected output is the restored image, not text." + Environment.NewLine, prompt);
+    }
+
+    [Fact]
+    public void BuildRestorationPrompt_ConfiguredBudgetIsEnforcedWithoutTruncation()
+    {
+        var options = new OpenImgOptions { RestorationPromptMaxCharacters = 15000 };
+        var analysis = new FurnitureAnalysis { GeometryDescription = "detail" };
+        var baseline = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
+        analysis = new FurnitureAnalysis { GeometryDescription = new string('x', 15000 - baseline.Length) + "detail" };
+        Assert.Equal(15000, PromptCompiler.BuildRestorationPrompt(analysis, options: options).Length);
+
+        options.RestorationPromptMaxCharacters = 14999;
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            PromptCompiler.BuildRestorationPrompt(analysis, options: options));
+        Assert.Contains("configured generation budget of 14999", exception.Message);
+    }
+
     [Fact]
     public void BuildAnalysisPrompt_ContainsStrictRulesAndVersion()
     {
@@ -56,7 +93,7 @@ public class PromptCompilerTests
 
         Assert.Contains("PHOTOGRAPHIC RESTORATION ONLY - NOT FURNITURE REDESIGN", prompt);
         Assert.Contains("This is strict photographic restoration.", prompt);
-        Assert.Contains("Preserve the complete original scene exactly.", prompt);
+        Assert.Contains("Preserve permanent furniture, architecture, and fixtures exactly.", prompt);
         Assert.Contains("kitchen island", prompt);
         Assert.Contains("matte white", prompt);
         Assert.Contains("brushed gold", prompt);
@@ -90,6 +127,9 @@ public class PromptCompilerTests
         var options = new OpenImgOptions
         {
             RestorationProfile = "Permissive",
+            PhotographicEnhancementProfile = PhotographicEnhancementProfile.Moderate,
+            SceneCleanupMode = SceneCleanupMode.SafeTemporaryOnly,
+            PersonRemovalMode = PersonRemovalMode.SafeWhenClearlyTemporary,
             AllowSceneCleanup = true,
             AllowPersonRemoval = true,
             AllowReflectionCleanup = true,
@@ -98,8 +138,10 @@ public class PromptCompilerTests
 
         var prompt = PromptCompiler.BuildRestorationPrompt(analysis, attemptNumber: 1, options: options);
 
-        Assert.Contains("CONTROLLED SCENE CLEANUP (ELIMINATE CLUTTER & TRASH)", prompt);
-        Assert.Contains("REFLECTION DIRECTIVE (REMOVE PEOPLE & UNWANTED REFLECTIONS)", prompt);
+        Assert.Contains("SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)", prompt);
+        Assert.Contains("PERSON REMOVAL POLICY (SEPARATE FROM GENERAL CLUTTER CLEANUP)", prompt);
+        Assert.Contains("Remove a person only when clearly incidental", prompt);
+        Assert.Contains("REFLECTION CLEANUP (SEPARATE POLICY)", prompt);
         Assert.Contains("SAFE ZOOM-OUT / REFRAMING DIRECTIVE", prompt);
         Assert.Contains("The furniture is visibly cropped at edges: top.", prompt);
     }
@@ -137,6 +179,9 @@ public class PromptCompilerTests
         var options = new OpenImgOptions
         {
             RestorationProfile = "Conservative",
+            PhotographicEnhancementProfile = PhotographicEnhancementProfile.Light,
+            SceneCleanupMode = SceneCleanupMode.Disabled,
+            PersonRemovalMode = PersonRemovalMode.Disabled,
             AllowSceneCleanup = false,
             AllowPersonRemoval = false,
             AllowReflectionCleanup = false,
@@ -148,8 +193,8 @@ public class PromptCompilerTests
 
         // Required explicit Phase 3-v2 baseline text
         Assert.Contains("This is strict photographic restoration.", prompt);
-        Assert.Contains("Preserve the complete original scene exactly.", prompt);
-        Assert.Contains("Do not remove, add, replace, reconstruct, clean up, relocate, or redesign any physical object, person, reflection, background element, furniture component, hardware element, decoration, or environmental detail.", prompt);
+        Assert.Contains("Preserve permanent furniture, architecture, and fixtures exactly.", prompt);
+        Assert.Contains("Do not add, replace, reconstruct, relocate, or redesign any permanent physical object", prompt);
         Assert.Contains("Do not zoom out.", prompt);
         Assert.Contains("Do not outpaint.", prompt);
         Assert.Contains("Do not extend the image beyond the original frame.", prompt);
@@ -158,9 +203,9 @@ public class PromptCompilerTests
 
         // Preservation instructions for:
         // - scene
-        Assert.Contains("Preserve the complete original scene exactly.", prompt);
+        Assert.Contains("Preserve permanent furniture, architecture, and fixtures exactly.", prompt);
         // - objects
-        Assert.Contains("Do not remove, add, replace, reconstruct, clean up, relocate, or redesign any physical object", prompt);
+        Assert.Contains("SCENE CLEANUP: Disabled", prompt);
         // - people
         Assert.Contains("person", prompt);
         Assert.Contains("preserving the complete original scene, people", prompt);
@@ -211,38 +256,39 @@ public class PromptCompilerTests
     }
 
     [Fact]
-    public void BuildRestorationPrompt_Cal01Diagnostic()
+    public void BuildRestorationPrompt_CompactsSyntheticLocalAnalysisWithinBudget()
     {
-        var localJsonPath = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c3\live\CAL01\candidate_A\local_analysis.json";
-        if (System.IO.File.Exists(localJsonPath))
+        var contract = new LocalFurnitureContract
         {
-            var json = System.IO.File.ReadAllText(localJsonPath);
-            var contract = System.Text.Json.JsonSerializer.Deserialize<LocalFurnitureContract>(json, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            Assert.NotNull(contract);
+            SourceFileName = "synthetic-cabinet.jpg",
+            SourceSha256 = "synthetic-fixture",
+            FurnitureBounds = new NormalizedRectangle(0.05, 0.05, 0.9, 0.9),
+            FurnitureConfidence = 0.95,
+            StructuralRegions = Enumerable.Range(0, 24)
+                .Select(index => new LocalStructuralRegion
+                {
+                    Id = $"synthetic-shelf-{index + 1}",
+                    Region = new NormalizedRectangle(0.08, 0.08 + index * 0.03, 0.84, 0.015),
+                    RegionType = StructuralRegionType.HorizontalDivision,
+                    Confidence = 0.92,
+                    Orientation = "Horizontal"
+                })
+                .ToList()
+        };
+        var adapter = new LocalToFurnitureAnalysisAdapter();
+        var adapted = adapter.Adapt(contract);
+        var report = new LocalPromptCompactor().Compact(contract, adapted);
+        var prompt = PromptCompiler.BuildRestorationPrompt(
+            adapted,
+            attemptNumber: 1,
+            failureFeedback: null,
+            version: "v1.1",
+            options: new OpenImgOptions { RestorationProfile = "HighQualityConservative" },
+            analysisSource: AnalysisSource.Local,
+            assemblies: report.Assemblies,
+            individualCriticalRegionIds: report.IndividualCriticalRegionIds);
 
-            var adapter = new OpenIMG.Application.Analysis.LocalToFurnitureAnalysisAdapter();
-            var compactor = new OpenIMG.Application.Analysis.LocalPromptCompactor();
-            var adapted = adapter.Adapt(contract);
-            var report = compactor.Compact(contract, adapted);
-
-            try
-            {
-                var prompt = PromptCompiler.BuildRestorationPrompt(
-                    adapted,
-                    attemptNumber: 1,
-                    failureFeedback: null,
-                    version: "v1.1",
-                    options: new OpenImgOptions { RestorationProfile = "HighQualityConservative" },
-                    analysisSource: OpenIMG.Core.Enums.AnalysisSource.Local,
-                    assemblies: report.Assemblies,
-                    individualCriticalRegionIds: report.IndividualCriticalRegionIds);
-
-                Assert.True(prompt.Length <= 14000, $"Prompt length was {prompt.Length}");
-            }
-            catch (Exception ex)
-            {
-                Assert.Fail($"Exception thrown: {ex.Message}");
-            }
-        }
+        Assert.InRange(prompt.Length, 1, 14000);
+        Assert.Contains("synthetic-shelf", string.Join(" ", report.Assemblies.SelectMany(assembly => assembly.MemberRegionIds)));
     }
 }

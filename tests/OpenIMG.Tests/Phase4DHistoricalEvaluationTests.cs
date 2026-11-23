@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class HistoricalCandidateRecord
 {
     public string CalibrationId { get; set; } = string.Empty;
@@ -24,6 +25,7 @@ public class HistoricalCandidateRecord
     public bool UnsafeSkip { get; set; }
 }
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4DHistoricalEvaluationTests
 {
     private readonly ITestOutputHelper _output;

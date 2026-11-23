@@ -10,7 +10,7 @@ public record PhotographicRestorationIntent
     public RestorationIntensity ContrastRecovery { get; init; } = RestorationIntensity.None;
     public RestorationIntensity ColorRecovery { get; init; } = RestorationIntensity.None;
     public RestorationIntensity ExposureRecovery { get; init; } = RestorationIntensity.None;
-    public string PerspectiveCorrection { get; init; } = "None"; // "None", "SafeMild", "Moderate"
+    public string PerspectiveCorrection { get; init; } = "None";
     public SceneCleanupMode SceneCleanup { get; init; } = SceneCleanupMode.SafeTemporaryOnly;
 
     public bool HasAnyEnhancementRequested =>

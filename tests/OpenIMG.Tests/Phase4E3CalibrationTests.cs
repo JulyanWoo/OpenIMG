@@ -17,6 +17,7 @@ using Xunit.Abstractions;
 namespace OpenIMG.Tests;
 
 [Collection("Phase4Integration")]
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4E3CalibrationTests
 {
     private readonly ITestOutputHelper _output;
@@ -43,7 +44,7 @@ public class Phase4E3CalibrationTests
             if (parent == null) break;
             current = parent.FullName;
         }
-        return @"d:\IdeaProjects\PERSONAL\OpenIMG";
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     private static OpenImgOptions CreateStandardOptions()
@@ -85,7 +86,7 @@ public class Phase4E3CalibrationTests
     public async Task Test02_RunRecalibratedEvaluation_WithoutGemini()
     {
         var repoRoot = FindRepoRoot();
-        var recalDir = Path.Combine(repoRoot, "calibration", "phase4e3", "recalibrated");
+        var recalDir = Path.Combine(TestArtifactWorkspace.Create("phase4e3-recalibrated"), "recalibrated");
         Directory.CreateDirectory(recalDir);
 
         var options = CreateStandardOptions();

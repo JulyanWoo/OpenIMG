@@ -7,10 +7,29 @@ namespace OpenIMG.Application.Validation;
 public class ValidationDecisionEngine
 {
     private readonly OpenImgOptions _options;
+    private readonly LocalDecisionPolicy _localDecisionPolicy;
+    private readonly RemoteDecisionCombiner _remoteDecisionCombiner;
 
-    public ValidationDecisionEngine(OpenImgOptions options)
+    public ValidationDecisionEngine(
+        OpenImgOptions options,
+        LocalDecisionPolicy localDecisionPolicy,
+        RemoteDecisionCombiner remoteDecisionCombiner)
     {
         _options = options;
+        _localDecisionPolicy = localDecisionPolicy;
+        _remoteDecisionCombiner = remoteDecisionCombiner;
+    }
+
+    /// <summary>
+    /// Compatibility constructor retained for deterministic tests and legacy
+    /// calibration tools. Production composition uses injected collaborators.
+    /// </summary>
+    public ValidationDecisionEngine(OpenImgOptions options)
+        : this(
+            options,
+            new LocalDecisionPolicy(new ValidationEvidenceClassifier(options)),
+            new RemoteDecisionCombiner())
+    {
     }
 
     public ValidationDecision EvaluateLocalReport(LocalValidationReport report, out List<ValidationEvidence> evaluatedEvidences)
@@ -336,7 +355,9 @@ public class ValidationDecisionEngine
         // 7b. Phase 3.6: Scene Cleanup Area Reporting (Scene Fidelity concept separated from Furniture Fidelity)
         if (report.SceneCleanupAreaPercentage > 0)
         {
-            var isSceneCleanupAuthorized = _options.AllowSceneCleanup || _options.AllowPersonRemoval || _options.AllowReflectionCleanup;
+            var isSceneCleanupAuthorized = _options.SceneCleanupMode != SceneCleanupMode.Disabled ||
+                                           _options.PersonRemovalMode != PersonRemovalMode.Disabled ||
+                                           _options.AllowReflectionCleanup;
             evaluatedEvidences.Add(new ValidationEvidence
             {
                 Category = ValidationEvidenceCategory.Diagnostic,
@@ -347,7 +368,7 @@ public class ValidationDecisionEngine
                 Passed = isSceneCleanupAuthorized,
                 Message = isSceneCleanupAuthorized
                     ? $"Scene cleanup verified: non-furniture clutter removed ({report.SceneCleanupAreaPercentage:P1} of non-furniture area). Authorized by active profile."
-                    : $"Scene modification detected ({report.SceneCleanupAreaPercentage:P1} of non-furniture area), but scene cleanup was NOT authorized by active profile '{_options.RestorationProfile}'. Identified as deviation from requested strict restoration; reported separately from furniture fidelity."
+                    : $"Scene modification detected ({report.SceneCleanupAreaPercentage:P1} of non-furniture area), but scene cleanup is disabled by the active cleanup policy. Identified as deviation from requested strict restoration; reported separately from furniture fidelity."
             });
         }
 
@@ -640,82 +661,7 @@ public class ValidationDecisionEngine
         if (report.PermanentSceneColorIdentityPreserved && report.MaterialSensitiveColorDifference == 0)
             photographicNotes.Add("Color identity and material textures preserved (zero recoloring)");
 
-        // Classify non-passed evidences into Tiers (Phase 4E.3 Hierarchical Structural Evidence):
-        var tierAFailures = new List<ValidationEvidence>();
-        var tierBFailures = new List<ValidationEvidence>();
-        var tierCFailures = new List<ValidationEvidence>();
-
-        foreach (var ev in evaluatedEvidences.Where(e => !e.Passed))
-        {
-            if (IsTierAEvidence(ev))
-            {
-                tierAFailures.Add(ev);
-            }
-            else if (IsTierBEvidence(ev, report))
-            {
-                tierBFailures.Add(ev);
-            }
-            else
-            {
-                tierCFailures.Add(ev);
-            }
-        }
-
-        // Rule 1: Any Tier A (Hard Physical Evidence) failure -> REJECTED
-        if (tierAFailures.Count > 0)
-        {
-            var reasons = tierAFailures.Select(f => f.Message).Distinct().ToList();
-            var warnings = tierBFailures.Concat(tierCFailures).Select(f => f.Message).Distinct().ToList();
-            explanation = new DecisionExplanation(reasons, warnings, photographicNotes);
-            return ValidationDecision.Rejected;
-        }
-
-        // Rule 2: Corroborated Tier B (Strong Geometric Evidence) failures -> REJECTED
-        // At least 2 independent distinct Tier B geometric concepts corroborate physical structural failure
-        var independentTierBConcepts = tierBFailures.Select(GetTierBConcept).Distinct().Count();
-        if (independentTierBConcepts >= 2)
-        {
-            var reasons = tierBFailures.Select(f => $"Corroborated geometric deviation: {f.Message}").Distinct().ToList();
-            var warnings = tierCFailures.Select(f => f.Message).Distinct().ToList();
-            explanation = new DecisionExplanation(reasons, warnings, photographicNotes);
-            return ValidationDecision.Rejected;
-        }
-
-        // Rule 3: Isolated Tier B or unmitigated Tier C failures -> NEEDS REVIEW
-        // Tier C alone CAN NEVER cause Rejected.
-        if (tierBFailures.Count > 0)
-        {
-            var warnings = tierBFailures.Concat(tierCFailures).Select(f => f.Message).Distinct().ToList();
-            explanation = new DecisionExplanation(
-                new List<string> { "None (Physical structure preserved; geometric warning requires review)" },
-                warnings,
-                photographicNotes);
-            return ValidationDecision.NeedsReview;
-        }
-
-        // Check if remaining Tier C failures are purely non-blocking photographic differences
-        var unmitigatedTierC = tierCFailures.Where(c => !IsNonBlockingPhotographicTierC(c, report)).ToList();
-        if (unmitigatedTierC.Count > 0)
-        {
-            var warnings = unmitigatedTierC.Select(f => f.Message).Distinct().ToList();
-            var cleanupEv = unmitigatedTierC.FirstOrDefault(c => c.Type == "CleanupIncomplete");
-            var primaryReason = cleanupEv != null
-                ? cleanupEv.Message
-                : "None (Physical structure preserved; low-level photographic differences require review)";
-
-            explanation = new DecisionExplanation(
-                new List<string> { primaryReason },
-                warnings,
-                photographicNotes);
-            return ValidationDecision.NeedsReview;
-        }
-
-        // Rule 4: All checks passed or remaining differences are purely non-blocking photographic improvements -> ACCEPTED
-        explanation = new DecisionExplanation(
-            new List<string> { "None" },
-            new List<string>(),
-            photographicNotes);
-        return ValidationDecision.Accepted;
+        return _localDecisionPolicy.Evaluate(report, evaluatedEvidences, photographicNotes, out explanation);
     }
 
     public ValidationDecision CombineDecisions(
@@ -725,272 +671,12 @@ public class ValidationDecisionEngine
         IEnumerable<ValidationEvidence> localEvidences,
         bool allowSemanticResolution = false)
     {
-        finalEvidences = new List<ValidationEvidence>(localEvidences);
-
-        // Deterministic local rejection can NEVER be overridden by Gemini PASS.
-        if (localDecision == ValidationDecision.Rejected)
-        {
-            return ValidationDecision.Rejected;
-        }
-
-        // If remote validation is missing
-        if (remoteReport == null)
-        {
-            finalEvidences.Add(new ValidationEvidence
-            {
-                Category = ValidationEvidenceCategory.Diagnostic,
-                Type = "GeminiValidation",
-                Score = 0.0,
-                Threshold = 1.0,
-                Severity = ValidationSeverity.Warning,
-                Passed = false,
-                Message = "Gemini remote validation report is missing."
-            });
-            return ValidationDecision.NeedsReview;
-        }
-
-        // Section 13: Remote Furniture failure ALWAYS dominates
-        if (string.Equals(remoteReport.FurnitureDecision, "FAIL", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(remoteReport.Decision, "FAIL", StringComparison.OrdinalIgnoreCase))
-        {
-            finalEvidences.Add(new ValidationEvidence
-            {
-                Category = ValidationEvidenceCategory.Diagnostic,
-                Type = "GeminiValidation",
-                Score = 0.0,
-                Threshold = 1.0,
-                Severity = ValidationSeverity.Critical,
-                Passed = false,
-                Message = $"Gemini comparative validator detected furniture alteration (FAIL). Notes: {remoteReport.Notes}"
-            });
-            return ValidationDecision.Rejected;
-        }
-
-        // Remote Uncertainty routes to NeedsReview
-        if (string.Equals(remoteReport.FurnitureDecision, "UNCERTAIN", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(remoteReport.Decision, "UNCERTAIN", StringComparison.OrdinalIgnoreCase))
-        {
-            finalEvidences.Add(new ValidationEvidence
-            {
-                Category = ValidationEvidenceCategory.Diagnostic,
-                Type = "GeminiValidation",
-                Score = 0.5,
-                Threshold = 1.0,
-                Severity = ValidationSeverity.Warning,
-                Passed = false,
-                Message = $"Gemini comparative validator reported uncertainty. Notes: {remoteReport.Notes}"
-            });
-            return ValidationDecision.NeedsReview;
-        }
-
-        // Remote PASS handling
-        if (string.Equals(remoteReport.FurnitureDecision, "PASS", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(remoteReport.Decision, "PASS", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(remoteReport.FurnitureDecision, "ACCEPTED", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(remoteReport.Decision, "ACCEPTED", StringComparison.OrdinalIgnoreCase))
-        {
-            // Part 9: Gemini PASS is not absolute truth. It does NOT cancel local Critical evidence.
-            if (finalEvidences.Any(e => e.Severity == ValidationSeverity.Critical && !e.Passed))
-            {
-                finalEvidences.Add(new ValidationEvidence
-                {
-                    Category = ValidationEvidenceCategory.Diagnostic,
-                    Type = "GeminiPassOverriddenByLocalCritical",
-                    Score = 0.0,
-                    Threshold = 1.0,
-                    Severity = ValidationSeverity.Critical,
-                    Passed = false,
-                    Message = "Gemini PASS cannot override unresolved deterministic local physical Critical violation."
-                });
-                return ValidationDecision.Rejected;
-            }
-
-            if (string.Equals(remoteReport.SceneCleanupDecision, "EXCESSIVE", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(remoteReport.ReframingDecision, "EXCESSIVE", StringComparison.OrdinalIgnoreCase))
-            {
-                finalEvidences.Add(new ValidationEvidence
-                {
-                    Category = ValidationEvidenceCategory.Diagnostic,
-                    Type = "GeminiValidation",
-                    Score = 0.5,
-                    Threshold = 1.0,
-                    Severity = ValidationSeverity.Warning,
-                    Passed = false,
-                    Message = $"Gemini reported excessive cleanup or reframing. Notes: {remoteReport.Notes}"
-                });
-                return ValidationDecision.NeedsReview;
-            }
-
-            if (localDecision == ValidationDecision.NeedsReview)
-            {
-                if (allowSemanticResolution)
-                {
-                    if (finalEvidences.Any(e => e.Type == "InsufficientPhotographicImprovement" && !e.Passed))
-                    {
-                        finalEvidences.Add(new ValidationEvidence
-                        {
-                            Category = ValidationEvidenceCategory.Diagnostic,
-                            Type = "PhotographicImprovementInsufficientWarningRetained",
-                            Score = 0.5,
-                            Threshold = 1.0,
-                            Severity = ValidationSeverity.Warning,
-                            Passed = false,
-                            Message = "Candidate has high structural fidelity (Gemini PASS), but photographic improvement remains insufficient on a degraded source. Requires human review."
-                        });
-                        return ValidationDecision.NeedsReview;
-                    }
-
-                    finalEvidences.Add(new ValidationEvidence
-                    {
-                        Category = ValidationEvidenceCategory.Diagnostic,
-                        Type = "GeminiValidation",
-                        Score = 1.0,
-                        Threshold = 1.0,
-                        Severity = ValidationSeverity.Info,
-                        Passed = true,
-                        Message = "Gemini comparative validator confirmed semantic fidelity, resolving local warnings (PASS)."
-                    });
-                    return ValidationDecision.Accepted;
-                }
-
-                return ValidationDecision.NeedsReview;
-            }
-
-            finalEvidences.Add(new ValidationEvidence
-            {
-                Category = ValidationEvidenceCategory.Diagnostic,
-                Type = "GeminiValidation",
-                Score = 1.0,
-                Threshold = 1.0,
-                Severity = ValidationSeverity.Info,
-                Passed = true,
-                Message = "Gemini comparative validator confirmed no furniture alteration (PASS)."
-            });
-            return ValidationDecision.Accepted;
-        }
-
-        return ValidationDecision.NeedsReview;
+        return _remoteDecisionCombiner.Combine(
+            localDecision,
+            remoteReport,
+            out finalEvidences,
+            localEvidences,
+            allowSemanticResolution);
     }
 
-    private static bool IsTierAEvidence(ValidationEvidence ev)
-    {
-        return ev.Type switch
-        {
-            "HardwareAbsenceViolated" => true,
-            "UnexpectedStructureInProtectedAbsence" => true,
-            "PersistentSceneDetailRemoved" => true,
-            "SevereStructuralDeviation" => true,
-            "CriticalHardwareRemoved" => true,
-            "ComponentColorIdentityChanged" => true,
-            "PermanentSceneColorIdentityChanged" => true,
-            "MaterialSensitiveColor" => true,
-            "MaterialColorIdentityViolation" => true,
-            "AccentColorPreservation" => true,
-            "ReframingAspectDistortion" => true,
-            "GlassFrameAltered" => true,
-            "ComponentCardinalityMismatch" when ev.Severity == ValidationSeverity.Critical => true,
-            "ComponentStructureAdded" when ev.Severity == ValidationSeverity.Critical => true,
-            "ComponentStructureRemoved" when ev.Severity == ValidationSeverity.Critical => true,
-            "ProtectedNegativeSpaceViolation" when ev.Severity == ValidationSeverity.Critical => true,
-            "UnsupportedPhysicalAddition" when ev.Severity == ValidationSeverity.Critical => true,
-            "PermanentScenePhysicalAddition" when ev.Severity == ValidationSeverity.Critical => true,
-            _ => ev.Severity == ValidationSeverity.Critical &&
-                 ev.Category is ValidationEvidenceCategory.ProtectedRegion or ValidationEvidenceCategory.Structural or ValidationEvidenceCategory.Component
-        };
-    }
-
-    private bool IsTierBEvidence(ValidationEvidence ev, LocalValidationReport report)
-    {
-        var isPhotoGain = report.PhotographicEdgeEnhancementDetected ||
-                          report.PhotographicImprovement != PhotographicImprovementAssessment.Insufficient ||
-                          report.SharpnessGain >= 0.50 ||
-                          report.HazeReduction >= 10.0;
-        var recallPreserved = (report.FurnitureEdgeRecall > 0 ? report.FurnitureEdgeRecall : report.EdgeRecall) >= 0.95;
-        var furniturePreserved = report.FurnitureSsim >= 0.70 || report.SilhouetteSimilarity >= _options.MinSilhouetteSimilarity;
-
-        // When furniture structural fidelity (SSIM and edge recall) is preserved under photographic enhancement,
-        // boundary band pixel changes and global Otsu threshold shifts reflect contrast/dehaze across boundaries,
-        // not physical boundary displacement or silhouette deformation.
-        if (isPhotoGain && recallPreserved && furniturePreserved &&
-            ev.Type is "SilhouetteSimilarity" or "BoundaryContinuity" or "SceneCleanupBoundaryIntrusion")
-        {
-            return false; // Classified as Tier C photographic boundary change
-        }
-
-        // Under photographic enhancement with high edge recall, small interior component edge sharpening (Warning)
-        // reflects texture / edge enhancement rather than physical component alteration.
-        if (isPhotoGain && recallPreserved && ev.Type is "ComponentStructureAdded" && ev.Severity == ValidationSeverity.Warning)
-        {
-            return false; // Classified as Tier C photographic detail enhancement
-        }
-
-        return ev.Type switch
-        {
-            "SilhouetteSimilarity" => true,
-            "BoundaryContinuity" => true,
-            "SceneCleanupBoundaryIntrusion" => true,
-            "RegistrationModel" => true,
-            "SpeculativeReframing" => true,
-            "ReframingPerspectiveDistortion" => true,
-            "ComponentStructureAdded" => true,
-            "ComponentStructureRemoved" => true,
-            "ComponentCardinalityMismatch" when !ev.Message.Contains("Status: Ambiguous") => true,
-            "CoarseEdgeStructureDisagreement" => true,
-            "ProtectedNegativeSpaceViolation" when ev.Severity == ValidationSeverity.Warning => true,
-            "UnsupportedPhysicalAddition" when ev.Severity == ValidationSeverity.Warning => true,
-            "PermanentScenePhysicalAddition" when ev.Severity == ValidationSeverity.Warning => true,
-            _ => false
-        };
-    }
-
-    private static string GetTierBConcept(ValidationEvidence ev)
-    {
-        return ev.Type switch
-        {
-            "SilhouetteSimilarity" => "Silhouette",
-            "BoundaryContinuity" or "SceneCleanupBoundaryIntrusion" => "BoundaryDisplacement",
-            "RegistrationModel" => "Registration",
-            "SpeculativeReframing" or "ReframingPerspectiveDistortion" => "Reframing",
-            "ComponentStructureAdded" or "ComponentStructureRemoved" => "ComponentStructure",
-            "ComponentCardinalityMismatch" => "Cardinality",
-            "CoarseEdgeStructureDisagreement" => "CoarseGeometry",
-            "ProtectedNegativeSpaceViolation" => "NegativeSpace",
-            "UnsupportedPhysicalAddition" => "PhysicalAddition",
-            "PermanentScenePhysicalAddition" => "PhysicalAddition",
-            _ => ev.Type
-        };
-    }
-
-    private bool IsNonBlockingPhotographicTierC(ValidationEvidence ev, LocalValidationReport report)
-    {
-        var isPhotoGain = report.PhotographicEdgeEnhancementDetected ||
-                          report.PhotographicImprovement != PhotographicImprovementAssessment.Insufficient ||
-                          report.SharpnessGain >= 0.50 ||
-                          report.HazeReduction >= 10.0;
-
-        var recallPreserved = (report.FurnitureEdgeRecall > 0 ? report.FurnitureEdgeRecall : report.EdgeRecall) >= 0.95;
-        var silhouettePreserved = report.SilhouetteSimilarity >= _options.MinSilhouetteSimilarity;
-        var hardwarePreserved = report.HardwarePreserved;
-        var colorPreserved = report.FurnitureStructuralRegionColorDifference <= _options.MaxAllowedFurnitureStructuralColorDifference;
-
-        if (!isPhotoGain || !recallPreserved || !silhouettePreserved || !hardwarePreserved || !colorPreserved)
-            return false;
-
-        return ev.Type switch
-        {
-            "EdgeSimilarity" => true,
-            "EdgePrecision" => true,
-            "EdgeRecall" when recallPreserved => true,
-            "UnexpectedEdgeRatio" => true,
-            "UnexpectedEdgeCluster" => true,
-            "MinorUnsupportedSceneDetail" => true,
-            "ComponentStructureAdded" => true,
-            "LargestChangedRegion" => true,
-            "ProtectedAreaChangedPercentage" => true,
-            "ChangedAreaPercentage" => true,
-            "PhotometricLuminanceChange" => true,
-            "NormalizedColorDistribution" when colorPreserved => true,
-            _ => false
-        };
-    }
 }

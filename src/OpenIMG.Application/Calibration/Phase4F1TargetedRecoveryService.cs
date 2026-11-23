@@ -22,7 +22,8 @@ public sealed class Phase4F1TargetedRecoveryService
     private readonly ILocalAnalysisEngine _localAnalysis;
     private readonly ILocalToFurnitureAnalysisAdapter _adapter;
     private readonly ILocalPromptCompactor _compactor;
-    private readonly IImageAiProvider _aiProvider;
+    private readonly IImageGenerationProvider _generationProvider;
+    private readonly IImageValidationProvider _validationProvider;
     private readonly OpenImgOptions _options;
     private readonly Phase4F1PreflightService _preflightService;
     private readonly ILogger<Phase4F1TargetedRecoveryService> _logger;
@@ -34,7 +35,8 @@ public sealed class Phase4F1TargetedRecoveryService
         ILocalAnalysisEngine localAnalysis,
         ILocalToFurnitureAnalysisAdapter adapter,
         ILocalPromptCompactor compactor,
-        IImageAiProvider aiProvider,
+        IImageGenerationProvider generationProvider,
+        IImageValidationProvider validationProvider,
         OpenImgOptions options,
         Phase4F1PreflightService preflightService,
         ILogger<Phase4F1TargetedRecoveryService> logger)
@@ -45,7 +47,8 @@ public sealed class Phase4F1TargetedRecoveryService
         _localAnalysis = localAnalysis;
         _adapter = adapter;
         _compactor = compactor;
-        _aiProvider = aiProvider;
+        _generationProvider = generationProvider;
+        _validationProvider = validationProvider;
         _options = options;
         _preflightService = preflightService;
         _logger = logger;
@@ -151,7 +154,7 @@ public sealed class Phase4F1TargetedRecoveryService
             };
 
             var restorationStart = DateTimeOffset.UtcNow;
-            var downloadedCandidate = await _aiProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
+            var downloadedCandidate = await _generationProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
             var restorationEnd = DateTimeOffset.UtcNow;
 
             var candidatePath = Path.Combine(calDir, "generated_candidate.png");
@@ -193,7 +196,7 @@ public sealed class Phase4F1TargetedRecoveryService
             {
                 comparativeCalled = true;
                 statusCallback?.Invoke($"[Phase 4F.1] {item.CalibrationId}: Barrier 4 comparative validation required ({string.Join(", ", routing.Reasons)})...");
-                comparative = await _aiProvider.ValidateRestorationAsync(item.SourcePath, candidatePath,
+            comparative = await _validationProvider.ValidateRestorationAsync(item.SourcePath, candidatePath,
                     PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion), cancellationToken);
                 await File.WriteAllTextAsync(Path.Combine(calDir, "comparative_validation.json"), JsonSerializer.Serialize(comparative, JsonOptions), cancellationToken);
                 finalDecision = _decisionEngine.CombineDecisions(barrier3Decision, comparative, out _, localEvidence, allowSemanticResolution: true);

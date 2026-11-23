@@ -1,4 +1,5 @@
 using OpenIMG.Core.Enums;
+using OpenIMG.Core.Models;
 
 namespace OpenIMG.Core.Entities;
 
@@ -12,6 +13,10 @@ public class RestorationAttempt
     public string? RawResponse { get; set; }
     public string? GeneratedImagePath { get; set; }
     public string? GeneratedSha256 { get; set; }
+    public string? ProviderOperationId { get; set; }
+    public ProviderOperationState ProviderOperationState { get; set; } = ProviderOperationState.Pending;
+    public string? ProviderFailureCategory { get; set; }
+    public string? HumanReviewJson { get; set; }
     public string? LocalValidationReportJson { get; set; }
     public string? GeminiValidationReportJson { get; set; }
     public string? CalibrationRemoteValidationJson { get; set; }

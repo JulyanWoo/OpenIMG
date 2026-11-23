@@ -15,6 +15,7 @@ using Xunit.Abstractions;
 namespace OpenIMG.Tests;
 
 [Collection("Phase4Integration")]
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4EPilotTests
 {
     private readonly ITestOutputHelper _output;
@@ -35,18 +36,20 @@ public class Phase4EPilotTests
             if (parent == null) break;
             current = parent.FullName;
         }
-        return Directory.GetCurrentDirectory();
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     [Fact]
     public async Task Phase4E_ConditionalPilot_ExecutesTenImages_AchievesSafetyAndQuotaTargets()
     {
         var repoRoot = FindRepoRoot();
-        var cal01SourcePath = @"E:\IMAGENES TEST\20170521_151003.jpg";
-        if (!File.Exists(cal01SourcePath))
+        var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");
+        if (!File.Exists(manifestPath))
         {
-            return; // Skip if test image drive not present
+            return; // Historical fixtures are not present on this machine.
         }
+        var manifestItems = await Phase3CalibrationService.LoadManifestAsync(manifestPath);
+        if (manifestItems.Take(10).Any(item => !File.Exists(item.SourcePath))) return;
 
         var options = new OpenImgOptions
         {
@@ -70,7 +73,8 @@ public class Phase4EPilotTests
             logger,
             webClient: null);
 
-        var summary = await service.ExecutePilotAsync(repoRoot, msg => _output.WriteLine(msg));
+        var artifactsRoot = TestArtifactWorkspace.Create("phase4e-pilot");
+        var summary = await service.ExecutePilotAsync(repoRoot, msg => _output.WriteLine(msg), artifactOutputRoot: artifactsRoot);
 
         // 1. Dataset Verification
         Assert.Equal(10, summary.TotalImages);
@@ -136,7 +140,7 @@ public class Phase4EPilotTests
         Assert.True(summary.ReadyForLimitedArchiveBatch);
 
         // 8. Artifact Completeness
-        var pilotDir = Path.Combine(repoRoot, "calibration", "phase4e-pilot");
+        var pilotDir = Path.Combine(artifactsRoot, "calibration", "phase4e-pilot");
         Assert.True(File.Exists(Path.Combine(pilotDir, "manifest_snapshot.json")));
         Assert.True(File.Exists(Path.Combine(pilotDir, "pilot_config_snapshot.json")));
         Assert.True(File.Exists(Path.Combine(pilotDir, "pilot_summary.json")));
@@ -163,11 +167,14 @@ public class Phase4EPilotTests
     public async Task Phase4E_Rerun_Cal03_Cal06_Cal09_WithStrictOwnership_RemovesContamination()
     {
         var repoRoot = FindRepoRoot();
-        var cal03SourcePath = @"E:\IMAGENES TEST\20171020_191255.jpg";
-        if (!File.Exists(cal03SourcePath))
+        var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");
+        if (!File.Exists(manifestPath))
         {
-            return; // Skip if test image drive not present
+            return; // Historical fixtures are not present on this machine.
         }
+        var manifestItems = await Phase3CalibrationService.LoadManifestAsync(manifestPath);
+        var selectedItems = manifestItems.Where(item => item.CalibrationId is "CAL03" or "CAL06" or "CAL09").ToList();
+        if (selectedItems.Count != 3 || selectedItems.Any(item => !File.Exists(item.SourcePath))) return;
 
         var options = new OpenImgOptions
         {
@@ -191,11 +198,12 @@ public class Phase4EPilotTests
             logger,
             webClient: null);
 
-        var results = await service.ExecuteRerunCal03Cal06Cal09Async(repoRoot, msg => _output.WriteLine(msg));
+        var artifactsRoot = TestArtifactWorkspace.Create("phase4e-rerun");
+        var results = await service.ExecuteRerunCal03Cal06Cal09Async(repoRoot, msg => _output.WriteLine(msg), artifactOutputRoot: artifactsRoot);
 
         Assert.Equal(3, results.Count);
 
-        var pilotDir = Path.Combine(repoRoot, "calibration", "phase4e-pilot");
+        var pilotDir = Path.Combine(artifactsRoot, "calibration", "phase4e-pilot");
 
         foreach (var res in results)
         {

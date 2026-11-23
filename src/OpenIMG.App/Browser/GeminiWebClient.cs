@@ -250,7 +250,22 @@ public class GeminiWebClient : IGeminiWebClient
             ");
 
             if (result.Trim() != "true")
-                return false;
+            {
+                // The Gemini home screen can already be a clean conversation
+                // and may not expose a "New chat" control at all. Accept only
+                // that explicit empty state; never bypass a conversation with
+                // existing assistant responses.
+                await InjectHelperScriptAsync();
+                var compatibility = await ExecuteScriptAsync("JSON.stringify(window.__openimg.checkCompatibility())");
+                _logger.LogWarning("Gemini new-chat control was not found. Current DOM compatibility: {Compatibility}", compatibility);
+                var cleanHome = await ExecuteScriptAsync(@"
+                    (function() {
+                        return !!window.__openimg.findComposer() &&
+                               window.__openimg.getAssistantResponseCount() === 0;
+                    })();
+                ");
+                return cleanHome.Trim() == "true";
+            }
 
             // A new chat click is not equivalent to a ready composer. Uploading
             // during the transition can report success while the attachment is
@@ -259,6 +274,10 @@ public class GeminiWebClient : IGeminiWebClient
             while (DateTime.UtcNow < deadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                // Gemini may replace the composer through a SPA navigation
+                // after the new-chat click. Re-inject the helper before each
+                // probe so the readiness check observes the current DOM.
+                await InjectHelperScriptAsync();
                 var composerReady = await ExecuteScriptAsync("!!window.__openimg.findComposer()");
                 if (composerReady.Trim() == "true")
                     return true;

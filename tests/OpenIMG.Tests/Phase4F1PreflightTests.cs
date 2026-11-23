@@ -17,6 +17,7 @@ using Xunit.Abstractions;
 namespace OpenIMG.Tests;
 
 [Collection("Phase4Integration")]
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4F1PreflightTests
 {
     private readonly ITestOutputHelper _output;
@@ -43,7 +44,7 @@ public class Phase4F1PreflightTests
             if (parent == null) break;
             current = parent.FullName;
         }
-        return @"d:\IdeaProjects\PERSONAL\OpenIMG";
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     [Fact]
@@ -150,7 +151,8 @@ public class Phase4F1PreflightTests
             options,
             NullLogger<Phase4F1PreflightService>.Instance);
 
-        var preflightResult = await preflightService.ExecutePreflightAsync(repoRoot);
+        var preflightDir = Path.Combine(TestArtifactWorkspace.Create("phase4f1-preflight"), "preflight");
+        var preflightResult = await preflightService.ExecutePreflightAsync(repoRoot, artifactOutputDirectory: preflightDir);
 
         _output.WriteLine($"Preflight ReadyForTargetedLiveRerun: {preflightResult.ReadyForTargetedLiveRerun}");
         foreach (var (id, note) in preflightResult.AuditNotes)
@@ -158,7 +160,6 @@ public class Phase4F1PreflightTests
             _output.WriteLine($"  {id}: Status={preflightResult.ItemGateStatus[id]} | Note={note}");
         }
 
-        var preflightDir = Path.Combine(repoRoot, "calibration", "phase4f1", "preflight");
         Assert.True(File.Exists(Path.Combine(preflightDir, "pre_live_gate_status.json")));
         Assert.True(File.Exists(Path.Combine(preflightDir, "CAL02_contract.json")));
         Assert.True(File.Exists(Path.Combine(preflightDir, "CAL04_contract.json")));

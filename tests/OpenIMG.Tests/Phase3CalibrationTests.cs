@@ -10,6 +10,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase3CalibrationTests
 {
     [Fact]

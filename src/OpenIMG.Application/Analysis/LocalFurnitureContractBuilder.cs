@@ -7,6 +7,18 @@ namespace OpenIMG.Application.Analysis;
 
 public class LocalFurnitureContractBuilder : ILocalContractBuilder
 {
+    private readonly ILocalContractConflictDetector _conflictDetector;
+
+    public LocalFurnitureContractBuilder()
+        : this(new LocalContractConflictDetector())
+    {
+    }
+
+    public LocalFurnitureContractBuilder(ILocalContractConflictDetector conflictDetector)
+    {
+        _conflictDetector = conflictDetector ?? throw new ArgumentNullException(nameof(conflictDetector));
+    }
+
     public LocalFurnitureContract BuildContract(
         string sourceFileName,
         string sourceSha256,
@@ -100,8 +112,7 @@ public class LocalFurnitureContractBuilder : ILocalContractBuilder
             AnalysisDuration = analysisDuration
         };
 
-        var conflictDetector = new LocalContractConflictDetector();
-        var report = conflictDetector.DetectAndResolveConflicts(initialContract);
+        var report = _conflictDetector.DetectAndResolveConflicts(initialContract);
 
         return initialContract with
         {

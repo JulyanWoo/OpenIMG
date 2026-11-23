@@ -5,6 +5,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class RetryPolicyTests
 {
     private readonly RetryPolicy _policy = new(maxAutomaticAttempts: 2);

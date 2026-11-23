@@ -20,7 +20,7 @@
         <!-- Header -->
         <Border Grid.Row="0" Background="#1A1D24" CornerRadius="6" Padding="16,12" Margin="0,0,0,12" BorderBrush="#2D3442" BorderThickness="1">
             <DockPanel>
-                <TextBlock Text="HUMAN GROUND TRUTH &amp; RESTORATION REVIEW" FontWeight="Bold" FontSize="14" Foreground="#3B82F6" VerticalAlignment="Center" />
+                <TextBlock Text="RESTORATION REVIEW" FontWeight="Bold" FontSize="14" Foreground="#3B82F6" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Asset.OriginalFileName, StringFormat=' - {0}'}" FontSize="14" Foreground="#9CA3AF" VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Border Background="#1E293B" CornerRadius="4" Padding="8,4" Margin="0,0,8,0">
@@ -50,8 +50,67 @@
             <Border Grid.Column="1" Background="#1A1D24" CornerRadius="6" BorderBrush="#2D3442" BorderThickness="1" Padding="14">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <!-- Product-level automated result. Human review remains independent below. -->
+                        <Border Background="#161920" BorderBrush="#374151" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="AUTOMATED PRODUCT REVIEW" FontWeight="Bold" FontSize="12" Foreground="#F59E0B" />
+                                    <Border HorizontalAlignment="Right" Background="#262D3D" CornerRadius="4" Padding="6,2">
+                                        <TextBlock Text="Human review remains independent" Foreground="#9CA3AF" FontSize="10" />
+                                    </Border>
+                                </DockPanel>
+                                <TextBlock Text="{Binding Barrier3Decision, StringFormat='Barrier 3: {0}'}" Foreground="#F3F4F6" FontSize="11" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding LatestAttempt.FinalDecision, StringFormat='Automated final decision: {0}'}" Foreground="#D1D5DB" FontSize="11" Margin="0,2,0,6" />
+                                <TextBlock Text="Primary reasons" Foreground="#9CA3AF" FontSize="10" Margin="0,0,0,3" />
+                                <ItemsControl ItemsSource="{Binding AutomatedDecisionReasons}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="#FBBF24" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,1" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding Barrier4Routing, StringFormat='Barrier 4 routing: {0}'}" Foreground="#A78BFA" FontSize="10" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Product human review is independent from the automated result. -->
+                        <Border Background="#161920" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="YOUR REVIEW" FontWeight="Bold" FontSize="12" Foreground="#34D399" Margin="0,0,0,6" />
+                                <TextBlock Text="Automated decision does not approve or export the image for you." Foreground="#9CA3AF" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <TextBlock Text="Human status" Foreground="#D1D5DB" FontSize="11" />
+                                <TextBlock Text="{Binding HumanReviewStatus}" Foreground="#34D399" FontWeight="SemiBold" FontSize="12" Margin="0,2,0,8" />
+                                <TextBox Text="{Binding HumanNotes, UpdateSourceTrigger=PropertyChanged}"
+                                         Background="#0F1115" Foreground="#F3F4F6" BorderBrush="#2D3442"
+                                         AcceptsReturn="True" Height="54" Margin="0,0,0,8" Padding="6" FontSize="11"
+                                         ToolTip="Optional notes about this human review." />
+                                <UniformGrid Columns="3" Margin="0,0,0,8">
+                                    <Button Content="Approve" Style="{StaticResource SuccessButton}" Command="{Binding AcceptManuallyCommand}" Margin="0,0,4,0" Height="32" />
+                                    <Button Content="Reject" Style="{StaticResource DangerButton}" Command="{Binding RejectCommand}" Margin="2,0,2,0" Height="32" />
+                                    <Button Content="Uncertain" Command="{Binding MarkUncertainCommand}" Margin="4,0,0,0" Height="32" />
+                                </UniformGrid>
+                                <Button Content="Export approved image + provenance" Style="{StaticResource AccentButton}"
+                                        Command="{Binding RequestCandidateExportCommand}" IsEnabled="{Binding CanExportCandidate}" Height="30" />
+                                <TextBlock Text="{Binding HumanReviewSaveStatus}" FontSize="10" Foreground="#10B981" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- Phase 3 Human Ground Truth Section (Primary Focus) -->
                         <Border Background="#161920" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsCalibrationFeaturesEnabled}" Value="True" />
+                                                <Condition Binding="{Binding IsCalibrationItem}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,10">
                                     <TextBlock Text="HUMAN VISUAL JUDGMENT (GROUND TRUTH)" FontWeight="Bold" FontSize="12" Foreground="#3B82F6" VerticalAlignment="Center" />
@@ -97,7 +156,7 @@
                         </Border>
 
                         <!-- Expandable Automated Validation Evidence (Blind Review: inspect after deciding) -->
-                        <Expander Header="Automated Evidence &amp; Diagnostics (OpenCV &amp; Gemini)" IsExpanded="False"
+                        <Expander Header="Automated Evidence &amp; Diagnostics (OpenCV)" IsExpanded="False"
                                   Background="#161920" Foreground="#9CA3AF" BorderBrush="#2D3442" BorderThickness="1" Padding="8" Margin="0,0,0,12">
                             <StackPanel Margin="0,8,0,0">
                                 <!-- Local OpenCV Validation Report -->
@@ -106,7 +165,7 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding Barrier3Decision, StringFormat='Barrier 3 Local Decision: {0}'}"
                                                    Foreground="#F3F4F6" FontSize="11" FontWeight="Bold" Margin="0,0,0,2" />
-                                        <TextBlock Text="{Binding LatestAttempt.FinalDecision, StringFormat='Final combined decision: {0}'}"
+                                         <TextBlock Text="{Binding LatestAttempt.FinalDecision, StringFormat='Automated product decision: {0}'}"
                                                    Foreground="#9CA3AF" FontSize="11" Margin="0,0,0,6" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -132,17 +191,6 @@
                                             <TextBlock Text="{Binding LocalReport.RegistrationModel, StringFormat='Model: {0}'}" Foreground="#9CA3AF" FontSize="11" />
                                             </StackPanel>
                                         </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Gemini Comparative Validation -->
-                                <TextBlock Text="BARRIER 4: GEMINI COMPARATIVE VALIDATION" FontWeight="Bold" FontSize="11" Foreground="#8B5CF6" Margin="0,0,0,6" />
-                                <Border Background="#0F1115" CornerRadius="4" Padding="8" Margin="0,0,0,8">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Barrier4Routing, StringFormat='Routing Policy: {0}'}" Foreground="#F3F4F6" FontSize="11" FontWeight="Bold" />
-                                        <TextBlock Text="{Binding Barrier4RoutingExplanation}" Foreground="#A78BFA" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,6" />
-                                        <TextBlock Text="{Binding GeminiReport.Decision, StringFormat='Gemini AI Decision: {0}'}" Foreground="#E5E7EB" FontSize="11" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding GeminiReport.Notes, StringFormat='Notes: {0}'}" Foreground="#9CA3AF" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     </StackPanel>
                                 </Border>
 
@@ -216,10 +264,6 @@
                             </Style.Triggers>
                         </Style>
                     </StackPanel.Style>
-                    <Button Content="Accept Manually (manualApproval = true)" Style="{StaticResource SuccessButton}"
-                            Command="{Binding AcceptManuallyCommand}" Margin="0,0,8,0" />
-                    <Button Content="Reject Attempt" Style="{StaticResource DangerButton}"
-                            Command="{Binding RejectCommand}" Margin="0,0,8,0" />
                     <Button Content="Retry Restoration"
                             Command="{Binding RetryCommand}" Margin="0,0,8,0" />
                 </StackPanel>

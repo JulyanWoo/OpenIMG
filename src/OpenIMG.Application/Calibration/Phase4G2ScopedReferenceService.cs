@@ -18,12 +18,13 @@ public sealed class Phase4G2ScopedReferenceService
     private readonly ValidationDecisionEngine _decisionEngine;
     private readonly IRemoteValidationPolicy _remotePolicy;
     private readonly ILocalToFurnitureAnalysisAdapter _adapter;
-    private readonly IImageAiProvider _aiProvider;
+    private readonly IImageGenerationProvider _generationProvider;
+    private readonly IImageValidationProvider _validationProvider;
     private readonly ILocalPromptCompactor _compactor;
     private readonly OpenImgOptions _options;
 
-    public Phase4G2ScopedReferenceService(ILocalImageValidator validator, ValidationDecisionEngine decisionEngine, IRemoteValidationPolicy remotePolicy, ILocalToFurnitureAnalysisAdapter adapter, IImageAiProvider aiProvider, ILocalPromptCompactor compactor, OpenImgOptions options)
-    { _validator = validator; _decisionEngine = decisionEngine; _remotePolicy = remotePolicy; _adapter = adapter; _aiProvider = aiProvider; _compactor = compactor; _options = options; }
+    public Phase4G2ScopedReferenceService(ILocalImageValidator validator, ValidationDecisionEngine decisionEngine, IRemoteValidationPolicy remotePolicy, ILocalToFurnitureAnalysisAdapter adapter, IImageGenerationProvider generationProvider, IImageValidationProvider validationProvider, ILocalPromptCompactor compactor, OpenImgOptions options)
+    { _validator = validator; _decisionEngine = decisionEngine; _remotePolicy = remotePolicy; _adapter = adapter; _generationProvider = generationProvider; _validationProvider = validationProvider; _compactor = compactor; _options = options; }
 
     public async Task ExecuteAsync(string repoRoot, Action<string>? status = null, CancellationToken ct = default, string outputDirectoryName = "phase4g2")
     {
@@ -65,10 +66,10 @@ public sealed class Phase4G2ScopedReferenceService
             await File.WriteAllTextAsync(Path.Combine(caseRoot, "restoration_prompt.txt"), prompt, ct);
             var operation = new GenerationOwnershipContext { GenerationOperationId = $"phase4g2_{primaryId}_{Guid.NewGuid():N}", CalibrationId = primaryId, ExpectedSourcePath = primary.SourcePath, ExpectedSourceSha256 = primary.SourceSha256 };
             var paths = new[] { primary.SourcePath }.Concat(scopes.Select(x => x.TransportPath)).ToArray();
-            var started = DateTimeOffset.UtcNow; var downloaded = await _aiProvider.GenerateRestorationMultiViewScopedAsync(paths, prompt, Path.Combine(root, "temp"), operation, ct); var ended = DateTimeOffset.UtcNow;
+            var started = DateTimeOffset.UtcNow; var downloaded = await _generationProvider.GenerateRestorationMultiViewScopedAsync(paths, prompt, Path.Combine(root, "temp"), operation, ct); var ended = DateTimeOffset.UtcNow;
             var candidate = Path.Combine(caseRoot, "generated_candidate.png"); File.Copy(downloaded, candidate, false); var candidateSha = await Sha256Async(candidate, ct); operation.PersistedCandidatePath = candidate; operation.PersistedCandidateSha256 = candidateSha; operation.PersistedCandidateOperationId = operation.GenerationOperationId; operation.AssertPersistenceOwnership(candidate, candidateSha, primaryId);
             var validation = await _validator.ValidateAsync(primary.SourcePath, candidate, analysis, Path.Combine(caseRoot, "diagnostics"), primaryId, ct); var b3 = _decisionEngine.EvaluateLocalReport(validation, out var evidence); await WriteJsonAsync(Path.Combine(caseRoot, "local_validation.json"), validation, ct);
-            var route = _remotePolicy.Evaluate(validation, b3); var b4 = false; var final = b3; if (route.Requirement == RemoteValidationRequirement.Required) { b4 = true; var comp = await _aiProvider.ValidateRestorationAsync(primary.SourcePath, candidate, PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion), ct); await WriteJsonAsync(Path.Combine(caseRoot, "comparative_validation.json"), comp, ct); final = _decisionEngine.CombineDecisions(b3, comp, out _, evidence, true); }
+            var route = _remotePolicy.Evaluate(validation, b3); var b4 = false; var final = b3; if (route.Requirement == RemoteValidationRequirement.Required) { b4 = true; var comp = await _validationProvider.ValidateRestorationAsync(primary.SourcePath, candidate, PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion), ct); await WriteJsonAsync(Path.Combine(caseRoot, "comparative_validation.json"), comp, ct); final = _decisionEngine.CombineDecisions(b3, comp, out _, evidence, true); }
             var materialAssignmentViolations = validation.Evidences.Count(x =>
                 x.Type is "MaterialColorIdentityViolation" or "ComponentColorIdentityChanged");
             var structuralEvidence = validation.Evidences

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using OpenIMG.Application.Abstractions.Persistence;
 using OpenIMG.Core.Entities;
 using OpenIMG.Core.Enums;
+using OpenIMG.Application.Policies;
 
 namespace OpenIMG.Infrastructure.Persistence;
 
@@ -47,6 +48,61 @@ public class ImageAssetRepository : IImageAssetRepository
         }
 
         return await query.OrderBy(a => a.OriginalFileName).ToListAsync(cancellationToken);
+    }
+
+    public async Task<int> ResetProjectProcessingStateAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var assets = await context.ImageAssets
+            .Include(asset => asset.ProcessingJobs)
+                .ThenInclude(job => job.Attempts)
+            .Where(asset => asset.ProjectId == projectId)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var asset in assets)
+        {
+            asset.Status = ImageProcessingStatus.Pending;
+            asset.UpdatedAt = now;
+
+            var latestJob = asset.ProcessingJobs
+                .OrderByDescending(job => job.CreatedAt)
+                .FirstOrDefault();
+
+            var requiresProviderRecovery = latestJob?.Attempts.Any(attempt =>
+                ProviderOperationRecoveryPolicy.MayHaveSubmittedGeneration(attempt.ProviderOperationState) ||
+                (attempt.CompletedAt == null && attempt.ProviderOperationState is not ProviderOperationState.GenerationPrepared and
+                    not ProviderOperationState.AnalysisCompleted)) == true;
+
+            // A fresh job gives a true new attempt sequence while keeping every
+            // prior result and attempt attached to its historical job. Do not
+            // detach an operation that may already exist remotely: retain that
+            // job as the latest one so the orchestrator's recovery guard sees it.
+            if (latestJob == null || !requiresProviderRecovery)
+            {
+                var freshJob = new ProcessingJob
+                {
+                    ImageAssetId = asset.Id,
+                    Status = ImageProcessingStatus.Pending,
+                    AttemptCount = 0,
+                    CurrentStep = "Queued after user reset",
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                context.ProcessingJobs.Add(freshJob);
+                continue;
+            }
+
+            latestJob.Status = ImageProcessingStatus.Pending;
+            latestJob.AttemptCount = 0;
+            latestJob.CurrentStep = "Pending after user reset";
+            latestJob.ErrorMessage = null;
+            latestJob.FailureReason = null;
+            latestJob.UpdatedAt = now;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return assets.Count;
     }
 
     public async Task<ImageAsset> AddAsync(ImageAsset asset, CancellationToken cancellationToken = default)

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using OpenIMG.Core.Enums;
 
 namespace OpenIMG.Core.Models;
 
@@ -16,12 +18,45 @@ public class GenerationOwnershipContext
     public string ExpectedSourceSha256 { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? PromptSentAt { get; set; }
+    public DateTimeOffset? SubmissionAcknowledgedAt { get; set; }
+    public string? SubmissionAcknowledgementSignal { get; set; }
+    public string? ConversationPathAfterSubmit { get; set; }
+    public string? SubmissionDiagnostics { get; set; }
+    public int? BaselineUserMessageCount { get; set; }
+    public int? UserMessageCountAfterSubmit { get; set; }
+    public int? BaselineAssistantResponseCount { get; set; }
+    public bool? ComposerClearedAfterSubmit { get; set; }
+    public bool? AttachmentsClearedAfterSubmit { get; set; }
+    public bool SendClickedExactlyOnce { get; set; }
+    public string? CanonicalCompiledPromptSha256 { get; set; }
+    public string? CanonicalComposerPromptSha256 { get; set; }
+    public bool? CanonicalPromptContentMatches { get; set; }
+    public bool PromptContentVerified { get; set; }
+    public bool PromptInputEventObserved { get; set; }
+    public bool PromptSendButtonDetected { get; set; }
+    public bool PromptSendButtonEnabled { get; set; }
+    public int? GenerationTimeoutOverrideSeconds { get; set; }
+    public DateTimeOffset? GenerationStartedAt { get; set; }
+    public DateTimeOffset? GenerationCompletedAt { get; set; }
+    public DateTimeOffset? DownloadStartedAt { get; set; }
+    public DateTimeOffset? DownloadCompletedAt { get; set; }
+    public bool ProviderReadinessConfirmed { get; set; }
+    public string? ProviderReadinessFailureStage { get; set; }
+    public string? ProviderFailureStage { get; set; }
+    public ProviderOperationState OperationState { get; set; } = ProviderOperationState.GenerationPrepared;
+    public GeneratedCandidateEvidence? CandidateEvidence { get; set; }
+
+    [JsonIgnore]
+    public Func<ProviderOperationState, CancellationToken, Task>? PersistOperationStateAsync { get; set; }
 
     // DOM & Chat Baselines
     public int ExistingAssistantResponseCount { get; set; }
     public int ExistingGeneratedImageCount { get; set; }
     public int AttachmentCountBeforeUpload { get; set; }
     public int AttachmentCountAfterUpload { get; set; }
+    public int? AttachmentCountAfterOriginal { get; set; }
+    public int? AttachmentCountAfterGeminiDraft { get; set; }
+    public string? AttachmentUploadDiagnostics { get; set; }
     public List<string> ObservedAttachmentChips { get; set; } = new();
 
     // Ownership & Invariant Verifications
@@ -34,6 +69,14 @@ public class GenerationOwnershipContext
     public string? PersistedCandidatePath { get; set; }
     public string? PersistedCandidateSha256 { get; set; }
     public string? PersistedCandidateOperationId { get; set; }
+
+    // Corrective-provider ownership. Existing Gemini one-image invariants stay
+    // unchanged; GPT uses the explicit expected attachment count and draft.
+    public string ProviderName { get; set; } = "Gemini";
+    public string? ExpectedSecondarySourcePath { get; set; }
+    public string? ExpectedSecondarySourceSha256 { get; set; }
+    public int ExpectedAttachmentCount { get; set; } = 1;
+    public string? DownloadedCandidateSha256 { get; set; }
 
     public void AssertPrePromptInvariants()
     {

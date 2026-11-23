@@ -73,7 +73,7 @@ public class Phase4E2LiveRestorationService
     private readonly ILocalPromptCompactor _compactor;
     private readonly OpenImgOptions _options;
     private readonly ILogger<Phase4E2LiveRestorationService> _logger;
-    private readonly IImageAiProvider? _aiProvider;
+    private readonly IImageGenerationProvider? _generationProvider;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -85,7 +85,7 @@ public class Phase4E2LiveRestorationService
         ILocalPromptCompactor compactor,
         OpenImgOptions options,
         ILogger<Phase4E2LiveRestorationService> logger,
-        IImageAiProvider? aiProvider = null)
+        IImageGenerationProvider? generationProvider = null)
     {
         _validator = validator;
         _decisionEngine = decisionEngine;
@@ -94,7 +94,7 @@ public class Phase4E2LiveRestorationService
         _compactor = compactor;
         _options = options;
         _logger = logger;
-        _aiProvider = aiProvider;
+        _generationProvider = generationProvider;
     }
 
     public async Task<List<Phase4E2RegressionItemResult>> ExecutePhase4E2RegressionAsync(
@@ -184,7 +184,7 @@ public class Phase4E2LiveRestorationService
             GenerationOwnershipContext? ownership = null;
             if (useGemini)
             {
-                if (_aiProvider == null)
+                if (_generationProvider == null)
                     throw new InvalidOperationException("Gemini execution was requested but no image AI provider is configured.");
 
                 var ownershipPath = Path.Combine(calDir, "generation_ownership.json");
@@ -231,7 +231,7 @@ public class Phase4E2LiveRestorationService
                         ExpectedSourceSha256 = item.SourceSha256
                     };
                     var tempRoot = Path.Combine(phase4e2Dir, "temp");
-                    var downloadedPath = await _aiProvider.GenerateRestorationScopedAsync(
+                    var downloadedPath = await _generationProvider.GenerateRestorationScopedAsync(
                         item.SourcePath, restorationPrompt, tempRoot, ownership, cancellationToken);
                     File.Copy(downloadedPath, candidatePath, overwrite: true);
                 }

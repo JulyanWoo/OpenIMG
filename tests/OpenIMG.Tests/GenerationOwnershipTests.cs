@@ -4,11 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 using OpenIMG.Core.Models;
-using OpenIMG.App.Browser;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class GenerationOwnershipTests
 {
     [Fact]
@@ -77,7 +77,6 @@ public class GenerationOwnershipTests
     [Fact]
     public void Test5_StaleDownloadStartingHandler_CannotCompleteNextOperation()
     {
-        var client = new GeminiWebClient(NullLogger<GeminiWebClient>.Instance);
         var context1 = new GenerationOwnershipContext
         {
             GenerationOperationId = "Op1",
@@ -99,7 +98,7 @@ public class GenerationOwnershipTests
         };
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            context.AssertPersistenceOwnership("C:\\temp\\cand.png", "HASH123", "CAL03"));
+            context.AssertPersistenceOwnership(Path.Combine(Path.GetTempPath(), "candidate.png"), "HASH123", "CAL03"));
 
         Assert.Contains("does not match active GenerationOperationId", ex.Message);
     }
@@ -117,7 +116,7 @@ public class GenerationOwnershipTests
 
         // Attempting to write Job A's candidate into Job B's calibration destination (CAL04)
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            jobAContext.AssertPersistenceOwnership("C:\\temp\\candA.png", "HASHA", "CAL04"));
+            jobAContext.AssertPersistenceOwnership(Path.Combine(Path.GetTempPath(), "candidate-a.png"), "HASHA", "CAL04"));
 
         Assert.Contains("Target asset/calibration mismatch", ex.Message);
     }
@@ -158,9 +157,9 @@ public class GenerationOwnershipTests
     }
 
     [Fact]
-    public async Task Test10_SequentialBrowserSemaphore_PreventsOverlappingGeminiOperations()
+    public async Task Test10_SequentialBrowserSemaphore_PreventsOverlappingGptOperations()
     {
-        var client = new GeminiWebClient(NullLogger<GeminiWebClient>.Instance);
+        var client = new OpenIMG.App.Browser.GptWebClient(NullLogger<OpenIMG.App.Browser.GptWebClient>.Instance);
 
         var lock1Acquired = false;
         var lock2Acquired = false;

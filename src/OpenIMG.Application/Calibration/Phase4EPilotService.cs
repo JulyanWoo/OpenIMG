@@ -60,12 +60,13 @@ public class Phase4EPilotService
     public async Task<Phase4EPilotSummary> ExecutePilotAsync(
         string repoRoot,
         Action<string>? statusCallback = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? artifactOutputRoot = null)
     {
         statusCallback?.Invoke("[Phase 4E Pilot] Initializing 10-image Conditional Production Pilot...");
         _logger.LogInformation("Starting Phase 4E Conditional Production Pilot in {RepoRoot}", repoRoot);
 
-        var pilotOutputDir = Path.Combine(repoRoot, "calibration", "phase4e-pilot");
+        var pilotOutputDir = Path.Combine(artifactOutputRoot ?? repoRoot, "calibration", "phase4e-pilot");
         Directory.CreateDirectory(pilotOutputDir);
 
         // 1. Snapshot Pilot Configuration (Conditional Mode enforced for this pilot)
@@ -128,7 +129,7 @@ public class Phase4EPilotService
             var sourceHashBefore = await ComputeSha256Async(sourcePath, cancellationToken);
 
             // Locate best calibrated candidate image for this image
-            var candidateSourcePath = ResolvePilotCandidatePath(repoRoot, item);
+            var candidateSourcePath = ResolvePilotCandidatePath(repoRoot, item, artifactOutputRoot);
             if (!File.Exists(candidateSourcePath))
             {
                 throw new FileNotFoundException($"Pilot candidate image for {calId} not found at {candidateSourcePath}");
@@ -353,9 +354,10 @@ public class Phase4EPilotService
     public async Task<List<Phase4EPilotRerunResult>> ExecuteRerunCal03Cal06Cal09Async(
         string repoRoot,
         Action<string>? statusCallback = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? artifactOutputRoot = null)
     {
-        var pilotOutputDir = Path.Combine(repoRoot, "calibration", "phase4e-pilot");
+        var pilotOutputDir = Path.Combine(artifactOutputRoot ?? repoRoot, "calibration", "phase4e-pilot");
         Directory.CreateDirectory(pilotOutputDir);
 
         var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");
@@ -652,7 +654,7 @@ public class Phase4EPilotService
         return Convert.ToHexString(bytes);
     }
 
-    private static string ResolvePilotCandidatePath(string repoRoot, CalibrationManifestItem item)
+    private static string ResolvePilotCandidatePath(string repoRoot, CalibrationManifestItem item, string? artifactOutputRoot = null)
     {
         var calId = item.CalibrationId;
         // 1. Highest quality verified candidate for CAL01: Phase 4C.3 Candidate A
@@ -683,7 +685,7 @@ public class Phase4EPilotService
         // Check if CAL03, CAL06, CAL09 have legacy artifacts that don't match the manifest source
         if (calId == "CAL03" || calId == "CAL06" || calId == "CAL09")
         {
-            var cleanCandidate = Path.Combine(repoRoot, "calibration", "phase4e-pilot", calId, "generated_candidate.png");
+            var cleanCandidate = Path.Combine(artifactOutputRoot ?? repoRoot, "calibration", "phase4e-pilot", calId, "generated_candidate.png");
             if (File.Exists(cleanCandidate))
             {
                 var sha = ComputeSha256Sync(cleanCandidate);
@@ -695,7 +697,7 @@ public class Phase4EPilotService
                 }
             }
 
-            var genDir = Path.Combine(repoRoot, "calibration", "phase4e-pilot", calId);
+            var genDir = Path.Combine(artifactOutputRoot ?? repoRoot, "calibration", "phase4e-pilot", calId);
             Directory.CreateDirectory(genDir);
             var generatedCandidate = Path.Combine(genDir, "generated_candidate.png");
             GenerateConservativeRestoration(item.SourcePath, generatedCandidate, calId);

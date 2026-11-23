@@ -17,6 +17,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4AShadowModeEvaluationTests
 {
     private readonly ITestOutputHelper _output;
@@ -92,7 +93,8 @@ public class Phase4AShadowModeEvaluationTests
         var comparator = new AnalysisComparator();
 
         var calibrationRoot = Path.Combine(repoRoot, "calibration");
-        var reportDir = Path.Combine(calibrationRoot, "phase4a");
+        var isolatedArtifactsRoot = TestArtifactWorkspace.Create("phase4a");
+        var reportDir = Path.Combine(isolatedArtifactsRoot, "phase4a");
         Directory.CreateDirectory(reportDir);
 
         var results = new List<CalibrationEvaluationRecord>();
@@ -135,7 +137,7 @@ public class Phase4AShadowModeEvaluationTests
 
             // Persist to calibration/phase3/phase3-v2/CALxx/
             await Phase3CalibrationService.PreserveLocalAnalysisAsync(
-                calibrationRoot,
+                isolatedArtifactsRoot,
                 item.CalibrationId,
                 localContract,
                 comparisonReport);
@@ -398,6 +400,7 @@ public class Phase4AShadowModeEvaluationTests
         return sb.ToString();
     }
 
+[Trait("Category", TestCategories.Calibration)]
     private class CalibrationEvaluationRecord
     {
         public required CalibrationManifestItem Item { get; init; }

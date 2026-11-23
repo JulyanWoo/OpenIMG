@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Media.Imaging;
@@ -6,7 +7,9 @@ using CommunityToolkit.Mvvm.Input;
 using OpenIMG.App.Helpers;
 using OpenIMG.Application.Abstractions.Persistence;
 using OpenIMG.Application.Abstractions.Storage;
+#if OPENIMG_ENGINEERING
 using OpenIMG.Application.Calibration;
+#endif
 using OpenIMG.Application.Configuration;
 using OpenIMG.Application.Validation;
 using OpenIMG.Core.Entities;
@@ -19,7 +22,10 @@ public partial class ReviewViewModel : ObservableObject
 {
     private readonly IImageAssetRepository _assetRepository;
     private readonly IFileSystemService _fileService;
+    private readonly OpenImgOptions _options;
+#if OPENIMG_ENGINEERING
     private string? _groundTruthPath;
+#endif
 
     [ObservableProperty]
     private ImageAsset _asset;
@@ -54,6 +60,11 @@ public partial class ReviewViewModel : ObservableObject
 
     [ObservableProperty]
     private string _barrier4RoutingExplanation = string.Empty;
+
+    // Product review summary. This is presentation-only and does not change
+    // Barrier 3/4 policy or the persisted human ground truth.
+    [ObservableProperty]
+    private ObservableCollection<string> _automatedDecisionReasons = new();
 
     // --- Phase 3 Blind Review & Ground Truth Properties ---
     [ObservableProperty]
@@ -98,19 +109,50 @@ public partial class ReviewViewModel : ObservableObject
     [ObservableProperty]
     private string _groundTruthSaveStatus = string.Empty;
 
+    [ObservableProperty]
+    private HumanReviewStatus _humanReviewStatus = HumanReviewStatus.Pending;
+
+    [ObservableProperty]
+    private string _humanReviewSaveStatus = string.Empty;
+
+    public bool IsCalibrationFeaturesEnabled
+    {
+        get
+        {
+#if OPENIMG_ENGINEERING
+            return _options.EnableCalibrationFeatures;
+#else
+            return false;
+#endif
+        }
+    }
+    public bool CanExportCandidate =>
+        HumanReviewStatus == HumanReviewStatus.Approved &&
+        LatestAttempt?.GeneratedImagePath is { } path && File.Exists(path);
+
     public event Action? RequestClose;
+    public event Action? RequestExport;
+
+    partial void OnHumanReviewStatusChanged(HumanReviewStatus value) => OnPropertyChanged(nameof(CanExportCandidate));
+
+    partial void OnLatestAttemptChanged(RestorationAttempt? value) => OnPropertyChanged(nameof(CanExportCandidate));
 
     public ReviewViewModel(
         ImageAsset asset,
         IImageAssetRepository assetRepository,
-        IFileSystemService fileService)
+        IFileSystemService fileService,
+        OpenImgOptions options)
     {
         _asset = asset;
         _assetRepository = assetRepository;
         _fileService = fileService;
+        _options = options;
 
         LoadAttemptDetails();
-        LoadCalibrationContext();
+#if OPENIMG_ENGINEERING
+        if (_options.EnableCalibrationFeatures)
+            LoadCalibrationContext();
+#endif
     }
 
     private void LoadAttemptDetails()
@@ -130,6 +172,20 @@ public partial class ReviewViewModel : ObservableObject
             LatestAttempt = job.Attempts.OrderByDescending(a => a.AttemptNumber).FirstOrDefault();
             if (LatestAttempt != null)
             {
+                if (!string.IsNullOrWhiteSpace(LatestAttempt.HumanReviewJson))
+                {
+                    try
+                    {
+                        var review = JsonSerializer.Deserialize<HumanReviewAssessment>(LatestAttempt.HumanReviewJson);
+                        if (review != null)
+                        {
+                            HumanReviewStatus = review.Status;
+                            HumanNotes = review.Notes ?? string.Empty;
+                        }
+                    }
+                    catch { }
+                }
+
                 if (!string.IsNullOrEmpty(LatestAttempt.LocalValidationReportJson))
                 {
                     try
@@ -167,12 +223,18 @@ public partial class ReviewViewModel : ObservableObject
 
                 if (LocalReport != null)
                 {
-                    var decisionEngine = new ValidationDecisionEngine(new OpenImgOptions());
+                    var decisionEngine = new ValidationDecisionEngine(_options);
                     var dec = decisionEngine.EvaluateLocalReport(LocalReport, out _);
                     Barrier3Decision = dec.ToString();
+                    AutomatedDecisionReasons = BuildAutomatedDecisionReasons(LocalReport);
                 }
 
-                if (!string.IsNullOrEmpty(LatestAttempt.RemoteValidationRequirement))
+                if (!_options.EnableCalibrationFeatures)
+                {
+                    Barrier4Routing = "Disabled in production";
+                    Barrier4RoutingExplanation = "Barrier 4 is not part of the GPT-only production workflow.";
+                }
+                else if (!string.IsNullOrEmpty(LatestAttempt.RemoteValidationRequirement))
                 {
                     Barrier4Routing = LatestAttempt.RemoteValidationRequirement;
                     if (LatestAttempt.RemoteValidationSkipped)
@@ -198,7 +260,7 @@ public partial class ReviewViewModel : ObservableObject
                 }
                 else if (LocalReport != null)
                 {
-                    var policy = new RemoteValidationPolicy(new OpenImgOptions());
+                    var policy = new RemoteValidationPolicy(_options);
                     var dec = Enum.TryParse<ValidationDecision>(Barrier3Decision, out var d) ? d : (LocalReport.Passed ? ValidationDecision.Accepted : ValidationDecision.Rejected);
                     var eval = policy.Evaluate(LocalReport, dec);
                     Barrier4Routing = eval.Requirement.ToString();
@@ -219,6 +281,44 @@ public partial class ReviewViewModel : ObservableObject
         DecisionTitle = $"Review: {Asset.OriginalFileName} (Status: {Asset.Status})";
     }
 
+    private static ObservableCollection<string> BuildAutomatedDecisionReasons(LocalValidationReport report)
+    {
+        var reasons = report.Evidences
+            .Where(e => !e.Passed)
+            .OrderByDescending(e => e.Severity)
+            .ThenBy(e => e.Type, StringComparer.Ordinal)
+            .Select(MapEvidenceToProductReason)
+            .Where(reason => !string.IsNullOrWhiteSpace(reason))
+            .Distinct(StringComparer.Ordinal)
+            .Take(8)
+            .ToList();
+
+        return new ObservableCollection<string>(reasons);
+    }
+
+    private static string MapEvidenceToProductReason(ValidationEvidence evidence)
+    {
+        return evidence.Type switch
+        {
+            "UnsupportedPhysicalAddition" or
+            "ComponentStructureAdded" or
+            "SevereStructuralDeviation" or
+            "UnexpectedStructureInProtectedAbsence" => "Possible added or altered physical structure",
+            "MaterialColorIdentityViolation" or
+            "ComponentColorIdentityChanged" => "Material or color identity changed",
+            "CleanupIncomplete" => "Scene cleanup is incomplete",
+            "PersistentSceneDetailRemoved" or
+            "PersistentSceneDetailAltered" => "A persistent scene detail was removed or altered",
+            "InsufficientPhotographicImprovement" => "Photographic improvement is insufficient",
+            "ArtificialRectangularArtifact" => "Artificial rectangular artifact detected",
+            "ComponentCardinalityMismatch" => "Observed component count changed",
+            "ImageRegistration" => "Image registration is uncertain",
+            _ when !string.IsNullOrWhiteSpace(evidence.Message) => evidence.Message,
+            _ => evidence.Type
+        };
+    }
+
+#if OPENIMG_ENGINEERING
     private void LoadCalibrationContext()
     {
         try
@@ -275,6 +375,7 @@ public partial class ReviewViewModel : ObservableObject
             // Ignore calibration context load errors gracefully
         }
     }
+#endif
 
     [RelayCommand]
     public async Task SetJudgmentGoodAsync()
@@ -308,7 +409,8 @@ public partial class ReviewViewModel : ObservableObject
     [RelayCommand]
     public async Task SaveGroundTruthAsync()
     {
-        if (!IsCalibrationItem || string.IsNullOrEmpty(_groundTruthPath))
+#if OPENIMG_ENGINEERING
+        if (!_options.EnableCalibrationFeatures || !IsCalibrationItem || string.IsNullOrEmpty(_groundTruthPath))
         {
             GroundTruthSaveStatus = "This item is not part of the Phase 3 calibration manifest.";
             return;
@@ -354,49 +456,115 @@ public partial class ReviewViewModel : ObservableObject
         {
             GroundTruthSaveStatus = $"Error saving ground truth: {ex.Message}";
         }
+#else
+        await Task.CompletedTask;
+        GroundTruthSaveStatus = "Calibration ground truth is unavailable in the product build.";
+#endif
     }
 
     [RelayCommand]
     public async Task AcceptManuallyAsync()
     {
-        if (LatestAttempt != null)
-        {
-            LatestAttempt.ManualApproval = true;
-            LatestAttempt.FinalDecision = ValidationDecision.Accepted;
-            await _assetRepository.UpdateAttemptAsync(LatestAttempt);
-        }
-
-        Asset.Status = ImageProcessingStatus.Accepted;
-        await _assetRepository.UpdateAsync(Asset);
-
-        // Move generated image to Accepted/ folder if it exists
-        if (LatestAttempt?.GeneratedImagePath != null && File.Exists(LatestAttempt.GeneratedImagePath))
-        {
-            var projectDir = Path.GetDirectoryName(Path.GetDirectoryName(LatestAttempt.GeneratedImagePath));
-            if (projectDir != null)
-            {
-                var acceptedDir = Path.Combine(projectDir, "Accepted");
-                Directory.CreateDirectory(acceptedDir);
-                var dest = Path.Combine(acceptedDir, Path.GetFileName(LatestAttempt.GeneratedImagePath));
-                File.Copy(LatestAttempt.GeneratedImagePath, dest, overwrite: true);
-            }
-        }
-
-        RequestClose?.Invoke();
+        await SaveHumanReviewAsync(HumanReviewStatus.Approved);
     }
 
     [RelayCommand]
     public async Task RejectAsync()
     {
-        if (LatestAttempt != null)
+        await SaveHumanReviewAsync(HumanReviewStatus.Rejected);
+    }
+
+    [RelayCommand]
+    public async Task MarkUncertainAsync() => await SaveHumanReviewAsync(HumanReviewStatus.Uncertain);
+
+    [RelayCommand]
+    public async Task SaveHumanReviewAsync() => await SaveHumanReviewAsync(HumanReviewStatus);
+
+    private async Task SaveHumanReviewAsync(HumanReviewStatus status)
+    {
+        if (LatestAttempt == null)
         {
-            LatestAttempt.FinalDecision = ValidationDecision.Rejected;
-            await _assetRepository.UpdateAttemptAsync(LatestAttempt);
+            HumanReviewSaveStatus = "No restoration candidate is available to review.";
+            return;
         }
 
-        Asset.Status = ImageProcessingStatus.Failed;
-        await _assetRepository.UpdateAsync(Asset);
-        RequestClose?.Invoke();
+        var previous = string.IsNullOrWhiteSpace(LatestAttempt.HumanReviewJson)
+            ? new HumanReviewAssessment()
+            : JsonSerializer.Deserialize<HumanReviewAssessment>(LatestAttempt.HumanReviewJson) ?? new HumanReviewAssessment();
+        var review = previous with
+        {
+            Status = status,
+            Notes = HumanNotes,
+            ReviewedAt = DateTimeOffset.UtcNow
+        };
+        LatestAttempt.HumanReviewJson = JsonSerializer.Serialize(review);
+        await _assetRepository.UpdateAttemptAsync(LatestAttempt);
+        HumanReviewStatus = status;
+        HumanReviewSaveStatus = $"Human review saved as {status} at {DateTime.Now:HH:mm:ss}. Automated decision was not changed.";
+    }
+
+    [RelayCommand]
+    public void RequestCandidateExport() => RequestExport?.Invoke();
+
+    public async Task ExportCandidateAsync(string destinationPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        var attempt = LatestAttempt;
+        if (HumanReviewStatus != HumanReviewStatus.Approved)
+            throw new InvalidOperationException("Export is available only after an explicit human approval. Automated acceptance alone is not human approval.");
+
+        var candidatePath = attempt?.GeneratedImagePath;
+        if (string.IsNullOrWhiteSpace(candidatePath) || !File.Exists(candidatePath))
+            throw new FileNotFoundException("The generated candidate is not available for export.", candidatePath);
+        if (attempt == null)
+            throw new InvalidOperationException("The restoration attempt is no longer available.");
+
+        var fullDestination = Path.GetFullPath(destinationPath);
+        var candidateFullPath = Path.GetFullPath(candidatePath);
+        if (!string.Equals(Path.GetExtension(fullDestination), ".png", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Restoration candidates are exported as PNG files.");
+        if (string.Equals(fullDestination, Path.GetFullPath(Asset.OriginalFilePath), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(fullDestination, candidateFullPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Export must use a new path. The original and stored candidate are immutable.");
+
+        var sidecarPath = fullDestination + ".openimg.json";
+        Directory.CreateDirectory(Path.GetDirectoryName(fullDestination)!);
+        if (File.Exists(fullDestination) || File.Exists(sidecarPath))
+            throw new IOException("The export image or its provenance file already exists. Choose a different filename.");
+
+        var provenance = new
+        {
+            sourceFileName = Asset.OriginalFileName,
+            sourcePath = Asset.OriginalFilePath,
+            sourceSha256 = Asset.Sha256Hash,
+            candidatePath,
+            candidateSha256 = attempt.GeneratedSha256 ?? await _fileService.ComputeSha256Async(candidatePath),
+            operationId = attempt.ProviderOperationId,
+            automatedDecision = attempt.FinalDecision?.ToString(),
+            humanReview = attempt.HumanReviewJson,
+            exportedAt = DateTimeOffset.UtcNow
+        };
+
+        var destinationCreated = false;
+        try
+        {
+            await using (var source = new FileStream(candidatePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true))
+            await using (var destination = new FileStream(fullDestination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true))
+            {
+                destinationCreated = true;
+                await source.CopyToAsync(destination);
+                await destination.FlushAsync();
+            }
+            await using var sidecar = new FileStream(sidecarPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            await JsonSerializer.SerializeAsync(sidecar, provenance, cancellationToken: CancellationToken.None);
+            HumanReviewSaveStatus = $"Candidate exported with provenance: {fullDestination}";
+        }
+        catch
+        {
+            if (destinationCreated && File.Exists(fullDestination))
+                File.Delete(fullDestination);
+            throw;
+        }
     }
 
     [RelayCommand]

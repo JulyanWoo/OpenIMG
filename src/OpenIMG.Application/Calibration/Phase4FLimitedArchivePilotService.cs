@@ -29,7 +29,9 @@ public sealed class Phase4FLimitedArchivePilotService
     private readonly ILocalAnalysisEngine _localAnalysis;
     private readonly ILocalToFurnitureAnalysisAdapter _adapter;
     private readonly ILocalPromptCompactor _compactor;
-    private readonly IImageAiProvider _aiProvider;
+    private readonly IImageAnalysisProvider _analysisProvider;
+    private readonly IImageGenerationProvider _generationProvider;
+    private readonly IImageValidationProvider _validationProvider;
     private readonly OpenImgOptions _options;
     private readonly ILogger<Phase4FLimitedArchivePilotService> _logger;
 
@@ -40,7 +42,9 @@ public sealed class Phase4FLimitedArchivePilotService
         ILocalAnalysisEngine localAnalysis,
         ILocalToFurnitureAnalysisAdapter adapter,
         ILocalPromptCompactor compactor,
-        IImageAiProvider aiProvider,
+        IImageAnalysisProvider analysisProvider,
+        IImageGenerationProvider generationProvider,
+        IImageValidationProvider validationProvider,
         OpenImgOptions options,
         ILogger<Phase4FLimitedArchivePilotService> logger)
     {
@@ -50,7 +54,9 @@ public sealed class Phase4FLimitedArchivePilotService
         _localAnalysis = localAnalysis;
         _adapter = adapter;
         _compactor = compactor;
-        _aiProvider = aiProvider;
+        _analysisProvider = analysisProvider;
+        _generationProvider = generationProvider;
+        _validationProvider = validationProvider;
         _options = options;
         _logger = logger;
     }
@@ -128,7 +134,7 @@ public sealed class Phase4FLimitedArchivePilotService
             if (structuredAnalysisUsed)
             {
                 statusCallback?.Invoke($"[Phase 4F] {item.CalibrationId}: local authority is uncertain; requesting existing structured-analysis fallback...");
-                analysis = await _aiProvider.AnalyzeFurnitureImageAsync(
+                analysis = await _analysisProvider.AnalyzeFurnitureImageAsync(
                     item.SourcePath,
                     PromptCompiler.BuildAnalysisPrompt(_options.AnalysisPromptVersion),
                     cancellationToken);
@@ -160,7 +166,7 @@ public sealed class Phase4FLimitedArchivePilotService
             };
             var restorationStarted = DateTimeOffset.UtcNow;
             var tempRoot = Path.Combine(outputRoot, "temp");
-            var downloaded = await _aiProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
+            var downloaded = await _generationProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
             var restorationEnded = DateTimeOffset.UtcNow;
             var candidatePath = Path.Combine(calDir, "generated_candidate.png");
             File.Copy(downloaded, candidatePath, overwrite: false);
@@ -192,7 +198,7 @@ public sealed class Phase4FLimitedArchivePilotService
             {
                 comparativeCalled = true;
                 comparativeStarted = DateTimeOffset.UtcNow;
-                comparative = await _aiProvider.ValidateRestorationAsync(item.SourcePath, candidatePath,
+                comparative = await _validationProvider.ValidateRestorationAsync(item.SourcePath, candidatePath,
                     PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion), cancellationToken);
                 comparativeEnded = DateTimeOffset.UtcNow;
                 await WriteJsonAsync(Path.Combine(calDir, "comparative_validation.json"), comparative, cancellationToken);

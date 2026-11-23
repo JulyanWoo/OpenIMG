@@ -1,6 +1,8 @@
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenIMG.Core.Entities;
 using OpenIMG.Core.Enums;
+using OpenIMG.Application.Restoration;
 
 namespace OpenIMG.App.ViewModels;
 
@@ -21,6 +23,18 @@ public partial class AssetItemViewModel : ObservableObject
     private int _attemptCount;
 
     public Guid Id => Asset.Id;
+    public ImageWorkState WorkState { get; private set; } = new(null, false, false, false, false, "");
+    public string ResultHint => WorkState.Hint;
+    public string StatusLabel => WorkState.MissingResult ? "Sin resultado" : Status switch
+    {
+        ImageProcessingStatus.NeedsReview => "Por revisar",
+        ImageProcessingStatus.Accepted => "Aceptada",
+        ImageProcessingStatus.Failed => WorkState.HasCurrentResult ? "Rechazada / fallida" : "Fallida",
+        ImageProcessingStatus.Pending => "Pendiente",
+        ImageProcessingStatus.Cancelled => "Cancelada",
+        ImageProcessingStatus.Paused => "Pausada",
+        _ => "En curso"
+    };
     public string FileName => Asset.OriginalFileName;
     public string OriginalFilePath => Asset.OriginalFilePath;
     public string Sha256Hash => Asset.Sha256Hash;
@@ -42,23 +56,28 @@ public partial class AssetItemViewModel : ObservableObject
     public AssetItemViewModel(ImageAsset asset)
     {
         Asset = asset;
-        _status = asset.Status;
-        _thumbnailPath = asset.ThumbnailPath;
-
-        var latestJob = asset.ProcessingJobs.OrderByDescending(j => j.CreatedAt).FirstOrDefault();
-        _attemptCount = latestJob?.AttemptCount ?? 0;
-        var latestAttempt = latestJob?.Attempts.OrderByDescending(a => a.AttemptNumber).FirstOrDefault();
-        _restoredImagePath = latestAttempt?.GeneratedImagePath;
+        RefreshState();
     }
 
-    public void RefreshState()
+    public void RefreshState(ImageAsset? persistedState = null)
     {
+        if (persistedState != null)
+        {
+            Asset.Status = persistedState.Status;
+            Asset.ThumbnailPath = persistedState.ThumbnailPath;
+            Asset.ProcessingJobs = persistedState.ProcessingJobs;
+        }
+
         Status = Asset.Status;
         ThumbnailPath = Asset.ThumbnailPath;
         var latestJob = Asset.ProcessingJobs.OrderByDescending(j => j.CreatedAt).FirstOrDefault();
         AttemptCount = latestJob?.AttemptCount ?? 0;
-        var latestAttempt = latestJob?.Attempts.OrderByDescending(a => a.AttemptNumber).FirstOrDefault();
-        RestoredImagePath = latestAttempt?.GeneratedImagePath;
+        var latestAvailableCandidate = ImageWorkState.LatestAvailableAttempt(Asset);
+        RestoredImagePath = latestAvailableCandidate?.GeneratedImagePath;
+        WorkState = ImageWorkState.Read(Asset);
+        OnPropertyChanged(nameof(WorkState));
+        OnPropertyChanged(nameof(ResultHint));
+        OnPropertyChanged(nameof(StatusLabel));
         OnPropertyChanged(nameof(StatusBadgeColor));
     }
 }

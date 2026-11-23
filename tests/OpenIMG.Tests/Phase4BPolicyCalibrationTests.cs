@@ -16,6 +16,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4BPolicyCalibrationTests
 {
     private readonly ITestOutputHelper _output;
@@ -90,7 +91,8 @@ public class Phase4BPolicyCalibrationTests
         var comparator = new AnalysisComparator();
 
         var calibrationRoot = Path.Combine(repoRoot, "calibration");
-        var phase4bDir = Path.Combine(calibrationRoot, "phase4b");
+        var isolatedArtifactsRoot = TestArtifactWorkspace.Create("phase4b");
+        var phase4bDir = Path.Combine(isolatedArtifactsRoot, "phase4b");
         Directory.CreateDirectory(phase4bDir);
 
         var records = new List<Phase4BEvaluationRecord>();
@@ -174,7 +176,7 @@ public class Phase4BPolicyCalibrationTests
 
             // Persist Phase 4B JSON artifacts
             await Phase4BCalibrationService.PreservePhase4BArtifactsAsync(
-                calibrationRoot,
+                isolatedArtifactsRoot,
                 item.CalibrationId,
                 fallbackReport,
                 riskReport);
@@ -329,6 +331,7 @@ public class Phase4BPolicyCalibrationTests
         return sb.ToString();
     }
 
+[Trait("Category", TestCategories.Calibration)]
     private class Phase4BEvaluationRecord
     {
         public required CalibrationManifestItem Item { get; init; }

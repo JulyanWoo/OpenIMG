@@ -32,7 +32,9 @@ public sealed class Phase4F3MicroPilotService
     private readonly ILocalAnalysisEngine _localAnalysis;
     private readonly ILocalToFurnitureAnalysisAdapter _adapter;
     private readonly ILocalPromptCompactor _compactor;
-    private readonly IImageAiProvider _aiProvider;
+    private readonly IImageAnalysisProvider _analysisProvider;
+    private readonly IImageGenerationProvider _generationProvider;
+    private readonly IImageValidationProvider _validationProvider;
     private readonly Phase4F3PreflightService _preflightService;
     private readonly OpenImgOptions _options;
     private readonly ILogger<Phase4F3MicroPilotService> _logger;
@@ -44,7 +46,9 @@ public sealed class Phase4F3MicroPilotService
         ILocalAnalysisEngine localAnalysis,
         ILocalToFurnitureAnalysisAdapter adapter,
         ILocalPromptCompactor compactor,
-        IImageAiProvider aiProvider,
+        IImageAnalysisProvider analysisProvider,
+        IImageGenerationProvider generationProvider,
+        IImageValidationProvider validationProvider,
         Phase4F3PreflightService preflightService,
         OpenImgOptions options,
         ILogger<Phase4F3MicroPilotService> logger)
@@ -55,7 +59,9 @@ public sealed class Phase4F3MicroPilotService
         _localAnalysis = localAnalysis;
         _adapter = adapter;
         _compactor = compactor;
-        _aiProvider = aiProvider;
+        _analysisProvider = analysisProvider;
+        _generationProvider = generationProvider;
+        _validationProvider = validationProvider;
         _preflightService = preflightService;
         _options = options;
         _logger = logger;
@@ -146,7 +152,7 @@ public sealed class Phase4F3MicroPilotService
             if (structuredAnalysisUsed)
             {
                 statusCallback?.Invoke($"[Phase 4F.3] {item.CalibrationId}: local authority uncertain; requesting structured-analysis fallback...");
-                analysis = await _aiProvider.AnalyzeFurnitureImageAsync(
+                analysis = await _analysisProvider.AnalyzeFurnitureImageAsync(
                     item.SourcePath,
                     PromptCompiler.BuildAnalysisPrompt(_options.AnalysisPromptVersion),
                     cancellationToken);
@@ -177,7 +183,7 @@ public sealed class Phase4F3MicroPilotService
 
             var restorationStarted = DateTimeOffset.UtcNow;
             var tempRoot = Path.Combine(outputRoot, "temp");
-            var downloaded = await _aiProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
+            var downloaded = await _generationProvider.GenerateRestorationScopedAsync(item.SourcePath, prompt, tempRoot, operation, cancellationToken);
             var restorationEnded = DateTimeOffset.UtcNow;
 
             var candidatePath = Path.Combine(calDir, "generated_candidate.png");
@@ -220,7 +226,7 @@ public sealed class Phase4F3MicroPilotService
                 statusCallback?.Invoke($"[Phase 4F.3] {item.CalibrationId}: Barrier 3 is NeedsReview; escalating to Barrier 4 comparative validation...");
                 comparativeCalled = true;
                 comparativeStarted = DateTimeOffset.UtcNow;
-                comparative = await _aiProvider.ValidateRestorationAsync(
+                comparative = await _validationProvider.ValidateRestorationAsync(
                     item.SourcePath,
                     candidatePath,
                     PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion),

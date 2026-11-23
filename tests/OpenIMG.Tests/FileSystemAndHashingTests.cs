@@ -4,6 +4,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Integration)]
 public class FileSystemAndHashingTests : IDisposable
 {
     private readonly string _testDir;

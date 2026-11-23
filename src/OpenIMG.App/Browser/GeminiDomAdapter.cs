@@ -48,11 +48,28 @@ window.__openimg = {
     },
 
     findNewChatButton: function() {
-        return document.querySelector('a[aria-label*=""new chat"" i]') ||
+        var direct = document.querySelector('a[aria-label*=""new chat"" i]') ||
                document.querySelector('button[aria-label*=""new chat"" i]') ||
                document.querySelector('button[aria-label*=""nuevo chat"" i]') ||
                document.querySelector('div[role=""button""][aria-label*=""new chat"" i]') ||
                document.querySelector('[data-test-id=""new-chat-button""]');
+        if (direct) return direct;
+
+        // Gemini has changed the new-chat control between releases: some
+        // builds expose only visible text inside a generic role/button node.
+        var candidates = document.querySelectorAll('button, a, [role=""button""], [role=""link""]');
+        for (var i = 0; i < candidates.length; i++) {
+            var el = candidates[i];
+            var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                         (el.getAttribute('title') || '') + ' ' +
+                         (el.innerText || el.textContent || '')).trim().toLowerCase();
+            if ((label.includes('new chat') || label.includes('nuevo chat') ||
+                 label.includes('new conversation') || label.includes('nueva conversación')) &&
+                !label.includes('history') && !label.includes('historial')) {
+                return el;
+            }
+        }
+        return null;
     },
 
     findFileInput: function() {

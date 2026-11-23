@@ -28,6 +28,7 @@ public enum RestorationFailureReason
     BrowserUnavailable,
     AuthenticationRequired,
     GeminiLimitReached,
+    ProviderUsageLimitReached,
     UploadFailed,
     AnalysisFailed,
     InvalidAnalysisResponse,
@@ -39,7 +40,8 @@ public enum RestorationFailureReason
     SourceIntegrityFailed,
     BrowserChanged,
     Cancelled,
-    Unknown
+    Unknown,
+    OperationRecoveryRequired
 }
 
 public enum ValidationSeverity
@@ -47,6 +49,13 @@ public enum ValidationSeverity
     Info,
     Warning,
     Critical
+}
+
+public enum CorrectiveRestorationRoute
+{
+    DeltaCorrection,
+    TargetedStructuralCorrection,
+    NeedsReview
 }
 
 public enum RegistrationModel

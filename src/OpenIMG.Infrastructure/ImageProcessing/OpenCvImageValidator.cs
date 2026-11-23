@@ -4,6 +4,7 @@ using OpenIMG.Application.Abstractions.Validation;
 using OpenIMG.Application.Configuration;
 using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
+using QualityAnalyzer = OpenIMG.Application.Analysis.OpenCvQualityAnalyzer;
 
 namespace OpenIMG.Infrastructure.ImageProcessing;
 
@@ -11,11 +12,23 @@ public class OpenCvImageValidator : ILocalImageValidator
 {
     private const int AnalysisMaxDimension = 1024;
     private readonly OpenImgOptions _options;
+    private readonly IComponentCardinalityValidator _cardinalityValidator;
 
-    public OpenCvImageValidator(OpenImgOptions? options = null)
+    public OpenCvImageValidator(
+        OpenImgOptions? options = null,
+        IComponentCardinalityValidator? cardinalityValidator = null)
     {
         _options = options ?? new OpenImgOptions();
+        // The optional fallback preserves direct construction in offline
+        // calibration tests; the desktop host injects the registered validator.
+        _cardinalityValidator = cardinalityValidator ?? new OpenCvComponentCardinalityValidator();
     }
+
+    // Compatibility facade for calibration tests and older callers. The mask
+    // construction implementation lives in OpenCvValidationMaskBuilder.
+    public static (Mat FurnitureMask, Mat SceneMask, Mat RemovableMask, Mat UncertainMask, Mat BoundaryMask)
+        BuildExplicitValidationMasks(int width, int height, Mat origGray, FurnitureAnalysis analysis) =>
+        OpenCvValidationMaskBuilder.Build(width, height, origGray, analysis);
 
     public Task<LocalValidationReport> ValidateAsync(
         string originalImagePath,
@@ -51,13 +64,13 @@ public class OpenCvImageValidator : ILocalImageValidator
 
             // Scale down to analysis resolution for CPU efficiency
             bool hasDimensionChange = origMatRaw.Width != restMatRaw.Width || origMatRaw.Height != restMatRaw.Height;
-            using var origMat = ResizeToMaxDimension(origMatRaw, AnalysisMaxDimension);
+            using var origMat = OpenCvImageRegistration.ResizeToMaxDimension(origMatRaw, AnalysisMaxDimension);
             using var restMat = hasDimensionChange
-                ? ResizeToMaxDimension(restMatRaw, AnalysisMaxDimension)
-                : ResizeToMatch(restMatRaw, origMat.Width, origMat.Height);
+                ? OpenCvImageRegistration.ResizeToMaxDimension(restMatRaw, AnalysisMaxDimension)
+                : OpenCvImageRegistration.ResizeToMatch(restMatRaw, origMat.Width, origMat.Height);
 
             // 1. Escalated Image Registration
-            var (alignedMat, regModel, regConfidence, regScale, regAspectConsistency) = RegisterImages(origMat, restMat);
+            var (alignedMat, regModel, regConfidence, regScale, regAspectConsistency) = OpenCvImageRegistration.RegisterImages(origMat, restMat);
 
             // 2. Structural Similarity (SSIM)
             using var origGray = new Mat();
@@ -67,14 +80,14 @@ public class OpenCvImageValidator : ILocalImageValidator
 
             // Phase 3.6: Explicit Validation Masks & Region Precedence (Computed early for mask-scoped metrics)
             var (furnitureValidationMask, sceneValidationMask, removableSceneMask, uncertainMask, furnitureBoundaryMask) =
-                BuildExplicitValidationMasks(origMat.Width, origMat.Height, origGray, analysis);
+                OpenCvValidationMaskBuilder.Build(origMat.Width, origMat.Height, origGray, analysis);
 
             var furnitureMaskPixels = Cv2.CountNonZero(furnitureValidationMask);
             var sceneMaskPixels = Cv2.CountNonZero(sceneValidationMask);
             var boundaryMaskPixels = Cv2.CountNonZero(furnitureBoundaryMask);
             var uncertainMaskPixels = Cv2.CountNonZero(uncertainMask);
 
-            var ssim = CalculateSsim(origGray, alignedGray);
+            var ssim = OpenCvPhotometricMetrics.CalculateSsim(origGray, alignedGray);
             var furnitureSsim = CalculateSsimMasked(origGray, alignedGray, furnitureValidationMask);
 
             // 3. Multi-Scale Spatially Tolerant Edge Validation
@@ -92,7 +105,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             Cv2.Canny(origCoarseBlur, origCoarseEdges, 70, 160);
             Cv2.Canny(restCoarseBlur, restCoarseEdges, 70, 160);
 
-            using var coarseResult = CalculateTolerantEdgeAgreement(origCoarseEdges, restCoarseEdges, effectiveTolerance);
+            using var coarseResult = OpenCvStructuralEvidenceAnalyzer.CalculateTolerantEdgeAgreement(origCoarseEdges, restCoarseEdges, effectiveTolerance);
 
             // Scale 2: Medium Structure (Panel seams, door borders)
             using var origMedBlur = new Mat();
@@ -105,7 +118,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             Cv2.Canny(origMedBlur, origMedEdges, 40, 120);
             Cv2.Canny(restMedBlur, restMedEdges, 40, 120);
 
-            using var medResult = CalculateTolerantEdgeAgreement(origMedEdges, restMedEdges, effectiveTolerance);
+            using var medResult = OpenCvStructuralEvidenceAnalyzer.CalculateTolerantEdgeAgreement(origMedEdges, restMedEdges, effectiveTolerance);
 
             var coarsePrec = coarseResult.Precision;
             var coarseRec = coarseResult.Recall;
@@ -138,7 +151,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             using var furnRestEdges = new Mat();
             Cv2.BitwiseAnd(origCoarseEdges, furnitureValidationMask, furnOrigEdges);
             Cv2.BitwiseAnd(restCoarseEdges, furnitureValidationMask, furnRestEdges);
-            using var furnEdgeRes = CalculateTolerantEdgeAgreement(furnOrigEdges, furnRestEdges, effectiveTolerance);
+            using var furnEdgeRes = OpenCvStructuralEvidenceAnalyzer.CalculateTolerantEdgeAgreement(furnOrigEdges, furnRestEdges, effectiveTolerance);
 
             var furnitureEdgePrecision = furnEdgeRes.Precision;
             var furnitureEdgeRecall = furnEdgeRes.Recall;
@@ -159,7 +172,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             }
 
             var (clusterCount, largestClusterPixels, largestClusterRatio, clusterMap) =
-                AnalyzeUnexpectedEdgeClusters(nonSceneUnexpectedEdges, Cv2.CountNonZero(restCoarseEdges), _options.MinimumUnexpectedEdgeClusterPixels);
+                OpenCvStructuralEvidenceAnalyzer.AnalyzeUnexpectedEdgeClusters(nonSceneUnexpectedEdges, Cv2.CountNonZero(restCoarseEdges), _options.MinimumUnexpectedEdgeClusterPixels);
 
             // 4. Silhouette Similarity scoped inside furniture validation mask
             var silhouetteSimilarity = CalculateSilhouetteSimilarity(origGray, alignedGray, furnitureValidationMask);
@@ -170,7 +183,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             Cv2.CvtColor(origMat, origLab, ColorConversionCodes.BGR2Lab);
             Cv2.CvtColor(alignedMat, alignedLab, ColorConversionCodes.BGR2Lab);
 
-            var (rawColorDiff, normColorDistDiff) = CalculateColorMetrics(origLab, alignedLab);
+            var (rawColorDiff, normColorDistDiff) = OpenCvPhotometricMetrics.CalculateColorMetrics(origLab, alignedLab);
 
             // 6. Difference Map & Region Alterations
             using var diffMap = new Mat();
@@ -202,8 +215,8 @@ public class OpenCvImageValidator : ILocalImageValidator
             using var restGray = new Mat();
             Cv2.CvtColor(restMat, restGray, ColorConversionCodes.BGR2GRAY);
 
-            var sourceQualityAssessment = OpenCvQualityAnalyzer.Analyze(origMat);
-            var restQualityAssessment = OpenCvQualityAnalyzer.Analyze(restMat);
+            var sourceQualityAssessment = QualityAnalyzer.Analyze(origMat);
+            var restQualityAssessment = QualityAnalyzer.Analyze(restMat);
 
             double sharpnessBefore = sourceQualityAssessment.SharpnessScore;
             double sharpnessAfter = restQualityAssessment.SharpnessScore;
@@ -278,8 +291,8 @@ public class OpenCvImageValidator : ILocalImageValidator
             var boundaryContinuityScore = 1.0 - Math.Clamp(sceneCleanupIntrusionPercentage * 2.5, 0.0, 1.0);
 
             var largestRegionPercentage = furnitureMaskPixels > 0
-                ? CalculateLargestConnectedRegionPercentage(furnitureChanges, furnitureMaskPixels)
-                : CalculateLargestConnectedRegionPercentage(diffBinary, totalPixels);
+                ? OpenCvPhotometricMetrics.CalculateLargestConnectedRegionPercentage(furnitureChanges, furnitureMaskPixels)
+                : OpenCvPhotometricMetrics.CalculateLargestConnectedRegionPercentage(diffBinary, totalPixels);
 
             var (protectedInteriorChangedPercentage, protectedEdgeAlignedChangedPercentage) =
                 EvaluateProtectedAreas(diffBinary, edgeAlignedChanges, interiorChanges, origLab, alignedLab, analysis, evidences, _options.MaxAllowedProtectedAreaChangedPercentage);
@@ -307,7 +320,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             }
 
             // Component-Level Validation (Phase 4C.4 Decomposed Component Evaluation)
-            var componentResults = EvaluateComponentLevel(
+            var componentResults = OpenCvStructuralEvidenceAnalyzer.EvaluateComponentLevel(
                 origMat, alignedMat, origGray, alignedGray, origCoarseEdges, restCoarseEdges,
                 origLab, alignedLab, diffBinary, edgeAlignedChanges, interiorChanges, notEdgeDilated, analysis, effectiveTolerance,
                 _options.MinimumUnexpectedEdgeClusterPixels, photographicEdgeEnhancementDetected, evidences, ref protectedInteriorChangedPercentage);
@@ -374,7 +387,7 @@ public class OpenCvImageValidator : ILocalImageValidator
                 diagnosticPaths["unexpected_clusters"] = unexpClustersPath;
 
                 using var compRegionsPreview = origMat.Clone();
-                DrawComponentRegions(compRegionsPreview, componentResults);
+                OpenCvStructuralEvidenceAnalyzer.DrawComponentRegions(compRegionsPreview, componentResults);
                 var compPath = Path.Combine(diagnosticsDirectory, $"{basePrefix}component_regions.png");
                 Cv2.ImWrite(compPath, compRegionsPreview);
                 diagnosticPaths["component_regions"] = compPath;
@@ -437,7 +450,7 @@ public class OpenCvImageValidator : ILocalImageValidator
                 diagnosticPaths["component_changed_interior"] = compChangedInteriorPath;
                 Cv2.ImWrite(Path.Combine(diagnosticsDirectory, "component_changed_interior.png"), interiorChanges);
 
-                using var colorDeltaMap = CreateColorDeltaMap(origLab, alignedLab);
+                using var colorDeltaMap = OpenCvPhotometricMetrics.CreateColorDeltaMap(origLab, alignedLab);
                 var compColorDeltaPath = Path.Combine(diagnosticsDirectory, $"{basePrefix}component_color_delta.png");
                 Cv2.ImWrite(compColorDeltaPath, colorDeltaMap);
                 diagnosticPaths["component_color_delta"] = compColorDeltaPath;
@@ -504,7 +517,7 @@ public class OpenCvImageValidator : ILocalImageValidator
 
             evidences.AddRange(OpenCvStructuralSafetyValidator.Validate(origGray, alignedGray, analysis));
             evidences.AddRange(OpenCvHardwareAbsenceValidator.Validate(origGray, alignedGray, analysis));
-            evidences.AddRange(new OpenCvComponentCardinalityValidator().Validate(
+            evidences.AddRange(_cardinalityValidator.Validate(
                 originalImagePath,
                 restoredImagePath,
                 analysis.ComponentCardinalityConstraints,
@@ -525,7 +538,7 @@ public class OpenCvImageValidator : ILocalImageValidator
                 HazeReduction = hazeReduction,
                 ColorCastReduction = colorCastReduction
             };
-            var improvementAssessment = OpenCvQualityAnalyzer.AssessImprovement(sourceQualityAssessment, prelimReport);
+            var improvementAssessment = QualityAnalyzer.AssessImprovement(sourceQualityAssessment, prelimReport);
 
             bool enableQualityGainEvaluation = _options != null &&
                 (_options.RestorationProfile.Equals("HighQualityConservative", StringComparison.OrdinalIgnoreCase) ||
@@ -668,714 +681,14 @@ public class OpenCvImageValidator : ILocalImageValidator
         }, cancellationToken);
     }
 
-    private static (Mat Aligned, RegistrationModel Model, double Confidence, double Scale, double AspectConsistency) RegisterImages(Mat orig, Mat rest)
-    {
-        // Step 1: Detect ORB features
-        using var orb = ORB.Create(2000);
-        using var kptsOrig = new Mat();
-        using var kptsRest = new Mat();
-        using var descOrig = new Mat();
-        using var descRest = new Mat();
 
-        orb.DetectAndCompute(orig, null, out var keypointsOrig, descOrig);
-        orb.DetectAndCompute(rest, null, out var keypointsRest, descRest);
 
-        if (keypointsOrig.Length < 10 || keypointsRest.Length < 10 || descOrig.Empty() || descRest.Empty())
-        {
-            return (CreateFallbackAlignedMat(orig, rest), RegistrationModel.None, 0.0, 1.0, 1.0);
-        }
 
-        // Match descriptors using BFMatcher with Hamming norm
-        using var matcher = new BFMatcher(NormTypes.Hamming, crossCheck: true);
-        var matches = matcher.Match(descOrig, descRest);
-        if (matches.Length < 10)
-        {
-            return (CreateFallbackAlignedMat(orig, rest), RegistrationModel.None, 0.0, 1.0, 1.0);
-        }
 
-        var goodMatches = matches.OrderBy(m => m.Distance).Take(Math.Min(200, matches.Length)).ToArray();
-        var ptsOrig = goodMatches.Select(m => keypointsOrig[m.QueryIdx].Pt).ToArray();
-        var ptsRest = goodMatches.Select(m => keypointsRest[m.TrainIdx].Pt).ToArray();
 
-        // Step 2 & 3: Try Similarity Transform (EstimateAffinePartial2D)
-        using var inliers = new Mat();
-        using var similarityMatrix = Cv2.EstimateAffinePartial2D(InputArray.Create(ptsRest), InputArray.Create(ptsOrig), inliers, RobustEstimationAlgorithms.RANSAC, 3.0);
-        var inlierCount = Cv2.CountNonZero(inliers);
-        var inlierRatio = (double)inlierCount / goodMatches.Length;
 
-        if (similarityMatrix != null && !similarityMatrix.Empty() && (inlierRatio >= 0.40 || inlierCount >= 30))
-        {
-            var m00 = similarityMatrix.At<double>(0, 0);
-            var m10 = similarityMatrix.At<double>(1, 0);
-            var s = Math.Sqrt(m00 * m00 + m10 * m10);
-            var scale = s > 0.001 ? (1.0 / s) : 1.0;
 
-            var aligned = new Mat();
-            Cv2.WarpAffine(rest, aligned, similarityMatrix, orig.Size());
-            var confidence = Math.Clamp(Math.Max(inlierRatio, (double)inlierCount / 40.0), 0.0, 1.0);
-            return (aligned, RegistrationModel.Similarity, confidence, scale, 1.0);
-        }
 
-        // Step 4: Limited Affine Transform (EstimateAffine2D)
-        using var inliersAffine = new Mat();
-        using var affineMatrix = Cv2.EstimateAffine2D(InputArray.Create(ptsRest), InputArray.Create(ptsOrig), inliersAffine, RobustEstimationAlgorithms.RANSAC, 4.0);
-        var affineInliers = Cv2.CountNonZero(inliersAffine);
-        var affineRatio = (double)affineInliers / goodMatches.Length;
-
-        if (affineMatrix != null && !affineMatrix.Empty() && (affineRatio >= 0.35 || affineInliers >= 25))
-        {
-            var a00 = affineMatrix.At<double>(0, 0);
-            var a01 = affineMatrix.At<double>(0, 1);
-            var a10 = affineMatrix.At<double>(1, 0);
-            var a11 = affineMatrix.At<double>(1, 1);
-            var sx = Math.Sqrt(a00 * a00 + a01 * a01);
-            var sy = Math.Sqrt(a10 * a10 + a11 * a11);
-            var scale = sx > 0.001 ? (1.0 / sx) : 1.0;
-            var maxS = Math.Max(sx, sy);
-            var aspectConsistency = maxS > 0.001 ? Math.Min(sx, sy) / maxS : 1.0;
-
-            var aligned = new Mat();
-            Cv2.WarpAffine(rest, aligned, affineMatrix, orig.Size());
-            var confidence = Math.Clamp(Math.Max(affineRatio, (double)affineInliers / 35.0), 0.0, 1.0);
-            return (aligned, RegistrationModel.Affine, confidence, scale, aspectConsistency);
-        }
-
-        // Step 5: Homography ONLY as diagnostic fallback
-        using var inliersH = new Mat();
-        using var hMatrix = Cv2.FindHomography(InputArray.Create(ptsRest), InputArray.Create(ptsOrig), HomographyMethods.Ransac, 5.0, inliersH);
-        var hInliers = Cv2.CountNonZero(inliersH);
-        var hRatio = (double)hInliers / goodMatches.Length;
-
-        if (hMatrix != null && !hMatrix.Empty() && (hRatio >= 0.30 || hInliers >= 25))
-        {
-            var aligned = new Mat();
-            Cv2.WarpPerspective(rest, aligned, hMatrix, orig.Size());
-            var confidence = Math.Clamp(Math.Max(hRatio, (double)hInliers / 35.0), 0.0, 1.0);
-            return (aligned, RegistrationModel.Homography, confidence, 1.0, 1.0);
-        }
-
-        // Fallback scale estimation from keypoint spread
-        double fallbackScale = 1.0;
-        if (ptsOrig.Length >= 4 && ptsRest.Length >= 4)
-        {
-            var cOrigX = ptsOrig.Average(p => p.X);
-            var cOrigY = ptsOrig.Average(p => p.Y);
-            var cRestX = ptsRest.Average(p => p.X);
-            var cRestY = ptsRest.Average(p => p.Y);
-
-            var avgDistOrig = ptsOrig.Average(p => Math.Sqrt(Math.Pow(p.X - cOrigX, 2) + Math.Pow(p.Y - cOrigY, 2)));
-            var avgDistRest = ptsRest.Average(p => Math.Sqrt(Math.Pow(p.X - cRestX, 2) + Math.Pow(p.Y - cRestY, 2)));
-
-            if (avgDistOrig > 5.0)
-            {
-                fallbackScale = avgDistRest / avgDistOrig;
-            }
-        }
-
-        // If all alignments fail, return unaligned resized to match orig dimensions
-        return (CreateFallbackAlignedMat(orig, rest), RegistrationModel.None, 0.0, fallbackScale, 1.0);
-    }
-
-    private static Mat CreateFallbackAlignedMat(Mat orig, Mat rest)
-    {
-        if (rest.Width == orig.Width && rest.Height == orig.Height)
-        {
-            return rest.Clone();
-        }
-
-        var resized = new Mat();
-        Cv2.Resize(rest, resized, orig.Size(), 0, 0, InterpolationFlags.Area);
-        return resized;
-    }
-
-    private static double CalculateSsim(Mat i1, Mat i2)
-    {
-        if (i1.Width != i2.Width || i1.Height != i2.Height)
-        {
-            using var resized2 = new Mat();
-            Cv2.Resize(i2, resized2, i1.Size(), 0, 0, InterpolationFlags.Area);
-            return CalculateSsim(i1, resized2);
-        }
-
-        const double c1 = 6.5025, c2 = 58.5225;
-
-        using var i1Double = new Mat();
-        using var i2Double = new Mat();
-        i1.ConvertTo(i1Double, MatType.CV_32F);
-        i2.ConvertTo(i2Double, MatType.CV_32F);
-
-        using var i1Sq = i1Double.Mul(i1Double);
-        using var i2Sq = i2Double.Mul(i2Double);
-        using var i1I2 = i1Double.Mul(i2Double);
-
-        using var mu1 = new Mat();
-        using var mu2 = new Mat();
-        Cv2.GaussianBlur(i1Double, mu1, new Size(11, 11), 1.5);
-        Cv2.GaussianBlur(i2Double, mu2, new Size(11, 11), 1.5);
-
-        using var mu1Sq = mu1.Mul(mu1);
-        using var mu2Sq = mu2.Mul(mu2);
-        using var mu1Mu2 = mu1.Mul(mu2);
-
-        using var sigma1Sq = new Mat();
-        using var sigma2Sq = new Mat();
-        using var sigma12 = new Mat();
-
-        using var g1 = new Mat();
-        using var g2 = new Mat();
-        using var g3 = new Mat();
-        Cv2.GaussianBlur(i1Sq, g1, new Size(11, 11), 1.5);
-        Cv2.GaussianBlur(i2Sq, g2, new Size(11, 11), 1.5);
-        Cv2.GaussianBlur(i1I2, g3, new Size(11, 11), 1.5);
-
-        Cv2.Subtract(g1, mu1Sq, sigma1Sq);
-        Cv2.Subtract(g2, mu2Sq, sigma2Sq);
-        Cv2.Subtract(g3, mu1Mu2, sigma12);
-
-        using var t1 = new Mat();
-        using var t2 = new Mat();
-        using var t3 = new Mat();
-
-        // t1 = 2 * mu1_mu2 + C1
-        using var twoMu1Mu2 = mu1Mu2 * 2;
-        Cv2.Add(twoMu1Mu2, new Scalar(c1), t1);
-
-        // t2 = 2 * sigma12 + C2
-        using var twoSigma12 = sigma12 * 2;
-        Cv2.Add(twoSigma12, new Scalar(c2), t2);
-
-        // t3 = t1 * t2
-        using var num = t1.Mul(t2);
-
-        // den1 = mu1_sq + mu2_sq + C1
-        using var den1 = new Mat();
-        using var muSum = new Mat();
-        Cv2.Add(mu1Sq, mu2Sq, muSum);
-        Cv2.Add(muSum, new Scalar(c1), den1);
-
-        // den2 = sigma1_sq + sigma2_sq + C2
-        using var den2 = new Mat();
-        using var sigSum = new Mat();
-        Cv2.Add(sigma1Sq, sigma2Sq, sigSum);
-        Cv2.Add(sigSum, new Scalar(c2), den2);
-
-        using var den = den1.Mul(den2);
-        using var ssimMap = new Mat();
-        Cv2.Divide(num, den, ssimMap);
-
-        var mean = Cv2.Mean(ssimMap);
-        return Math.Clamp(mean.Val0, 0.0, 1.0);
-    }
-
-    private sealed record TolerantEdgeResult : IDisposable
-    {
-        public double Precision { get; init; }
-        public double Recall { get; init; }
-        public double F1 { get; init; }
-        public double MeanDist { get; init; }
-        public double UnexpectedEdgeRatio { get; init; }
-        public double MissingEdgeRatio { get; init; }
-        public int UnexpectedEdgePixelCount { get; init; }
-        public int MissingEdgePixelCount { get; init; }
-        public Mat UnexpectedEdgeMap { get; init; } = null!;
-        public Mat MissingEdgeMap { get; init; } = null!;
-
-        public void Dispose()
-        {
-            UnexpectedEdgeMap?.Dispose();
-            MissingEdgeMap?.Dispose();
-        }
-    }
-
-    private static TolerantEdgeResult CalculateTolerantEdgeAgreement(
-        Mat edgesOrig,
-        Mat edgesRest,
-        double tolerance)
-    {
-        var countOrig = Cv2.CountNonZero(edgesOrig);
-        var countRest = Cv2.CountNonZero(edgesRest);
-        int rows = edgesOrig.Rows;
-        int cols = edgesOrig.Cols;
-
-        var unexpectedMap = new Mat(rows, cols, MatType.CV_8UC1, new Scalar(0));
-        var missingMap = new Mat(rows, cols, MatType.CV_8UC1, new Scalar(0));
-
-        if (countOrig == 0 && countRest == 0)
-        {
-            return new TolerantEdgeResult
-            {
-                Precision = 1.0,
-                Recall = 1.0,
-                F1 = 1.0,
-                MeanDist = 0.0,
-                UnexpectedEdgeRatio = 0.0,
-                MissingEdgeRatio = 0.0,
-                UnexpectedEdgePixelCount = 0,
-                MissingEdgePixelCount = 0,
-                UnexpectedEdgeMap = unexpectedMap,
-                MissingEdgeMap = missingMap
-            };
-        }
-
-        if (countOrig == 0 && countRest > 0)
-        {
-            edgesRest.CopyTo(unexpectedMap);
-            return new TolerantEdgeResult
-            {
-                Precision = 0.0,
-                Recall = 0.0,
-                F1 = 0.0,
-                MeanDist = 100.0,
-                UnexpectedEdgeRatio = 1.0,
-                MissingEdgeRatio = 0.0,
-                UnexpectedEdgePixelCount = countRest,
-                MissingEdgePixelCount = 0,
-                UnexpectedEdgeMap = unexpectedMap,
-                MissingEdgeMap = missingMap
-            };
-        }
-
-        if (countRest == 0 && countOrig > 0)
-        {
-            edgesOrig.CopyTo(missingMap);
-            return new TolerantEdgeResult
-            {
-                Precision = 0.0,
-                Recall = 0.0,
-                F1 = 0.0,
-                MeanDist = 100.0,
-                UnexpectedEdgeRatio = 0.0,
-                MissingEdgeRatio = 1.0,
-                UnexpectedEdgePixelCount = 0,
-                MissingEdgePixelCount = countOrig,
-                UnexpectedEdgeMap = unexpectedMap,
-                MissingEdgeMap = missingMap
-            };
-        }
-
-        // Invert edge maps so edge pixels are 0 and background is 255
-        using var invOrig = new Mat();
-        using var invRest = new Mat();
-        Cv2.BitwiseNot(edgesOrig, invOrig);
-        Cv2.BitwiseNot(edgesRest, invRest);
-
-        // Compute Euclidean distance transform (CV_32FC1)
-        using var distOrig = new Mat();
-        using var distRest = new Mat();
-        Cv2.DistanceTransform(invOrig, distOrig, DistanceTypes.L2, DistanceTransformMasks.Mask5);
-        Cv2.DistanceTransform(invRest, distRest, DistanceTypes.L2, DistanceTransformMasks.Mask5);
-
-        long matchedRest = 0;
-        int unexpectedCount = 0;
-        double sumDistRestToOrig = 0.0;
-
-        long matchedOrig = 0;
-        int missingCount = 0;
-        double sumDistOrigToRest = 0.0;
-
-        for (int y = 0; y < rows; y++)
-        {
-            for (int x = 0; x < cols; x++)
-            {
-                if (edgesRest.At<byte>(y, x) > 0)
-                {
-                    var d = distOrig.At<float>(y, x);
-                    sumDistRestToOrig += d;
-                    if (d <= tolerance)
-                    {
-                        matchedRest++;
-                    }
-                    else
-                    {
-                        unexpectedCount++;
-                        unexpectedMap.Set<byte>(y, x, 255);
-                    }
-                }
-
-                if (edgesOrig.At<byte>(y, x) > 0)
-                {
-                    var d = distRest.At<float>(y, x);
-                    sumDistOrigToRest += d;
-                    if (d <= tolerance)
-                    {
-                        matchedOrig++;
-                    }
-                    else
-                    {
-                        missingCount++;
-                        missingMap.Set<byte>(y, x, 255);
-                    }
-                }
-            }
-        }
-
-        double precision = countRest > 0 ? (double)matchedRest / countRest : 1.0;
-        double recall = countOrig > 0 ? (double)matchedOrig / countOrig : 1.0;
-        double f1 = (precision + recall > 0) ? (2.0 * precision * recall / (precision + recall)) : 0.0;
-        double meanDist = ((sumDistRestToOrig / countRest) + (sumDistOrigToRest / countOrig)) / 2.0;
-
-        double unexpectedRatio = countRest > 0 ? (double)unexpectedCount / countRest : 0.0;
-        double missingRatio = countOrig > 0 ? (double)missingCount / countOrig : 0.0;
-
-        return new TolerantEdgeResult
-        {
-            Precision = precision,
-            Recall = recall,
-            F1 = f1,
-            MeanDist = meanDist,
-            UnexpectedEdgeRatio = unexpectedRatio,
-            MissingEdgeRatio = missingRatio,
-            UnexpectedEdgePixelCount = unexpectedCount,
-            MissingEdgePixelCount = missingCount,
-            UnexpectedEdgeMap = unexpectedMap,
-            MissingEdgeMap = missingMap
-        };
-    }
-
-    private static (int ClusterCount, int LargestPixels, double LargestRatio, Mat ClusterMap) AnalyzeUnexpectedEdgeClusters(
-        Mat unexpectedEdgeMap,
-        int totalRestoredEdges,
-        int minClusterPixels)
-    {
-        using var labels = new Mat();
-        using var stats = new Mat();
-        using var centroids = new Mat();
-
-        var numLabels = Cv2.ConnectedComponentsWithStats(unexpectedEdgeMap, labels, stats, centroids, PixelConnectivity.Connectivity8);
-        var clusterCount = 0;
-        var largestPixels = 0;
-        var clusterMap = new Mat(unexpectedEdgeMap.Rows, unexpectedEdgeMap.Cols, MatType.CV_8UC1, new Scalar(0));
-
-        if (numLabels > 1)
-        {
-            var isMeaningful = new bool[numLabels];
-            for (int i = 1; i < numLabels; i++)
-            {
-                var area = stats.At<int>(i, (int)ConnectedComponentsTypes.Area);
-                if (area >= minClusterPixels)
-                {
-                    clusterCount++;
-                    isMeaningful[i] = true;
-                    if (area > largestPixels)
-                    {
-                        largestPixels = area;
-                    }
-                }
-            }
-
-            if (clusterCount > 0)
-            {
-                int mapRows = unexpectedEdgeMap.Rows;
-                int mapCols = unexpectedEdgeMap.Cols;
-                for (int y = 0; y < mapRows; y++)
-                {
-                    for (int x = 0; x < mapCols; x++)
-                    {
-                        if (unexpectedEdgeMap.At<byte>(y, x) > 0)
-                        {
-                            var lbl = labels.At<int>(y, x);
-                            if (lbl > 0 && isMeaningful[lbl])
-                            {
-                                clusterMap.Set<byte>(y, x, 255);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        var largestRatio = totalRestoredEdges > 0 ? (double)largestPixels / totalRestoredEdges : 0.0;
-        return (clusterCount, largestPixels, largestRatio, clusterMap);
-    }
-
-    private static bool IsProtectedOrHardwareComponent(FurnitureComponent comp)
-    {
-        if (comp.Importance?.Equals("protected", StringComparison.OrdinalIgnoreCase) == true) return true;
-        var type = (comp.Type ?? "").ToLowerInvariant();
-        var id = (comp.Id ?? "").ToLowerInvariant();
-        return type.Contains("hinge") || type.Contains("strut") || type.Contains("handle") ||
-               type.Contains("door") || type.Contains("drawer") || type.Contains("rail") ||
-               type.Contains("glass") || type.Contains("panel") || type.Contains("shelf") ||
-               id.Contains("hinge") || id.Contains("strut") || id.Contains("handle") ||
-               id.Contains("door") || id.Contains("drawer");
-    }
-
-    private static List<ComponentValidationResult> EvaluateComponentLevel(
-        Mat origMat,
-        Mat alignedMat,
-        Mat origGray,
-        Mat alignedGray,
-        Mat origCoarseEdges,
-        Mat restCoarseEdges,
-        Mat origLab,
-        Mat alignedLab,
-        Mat diffBinary,
-        Mat edgeAlignedChanges,
-        Mat interiorChanges,
-        Mat notEdgeDilated,
-        FurnitureAnalysis analysis,
-        double effectiveTolerance,
-        int minClusterPixels,
-        bool photographicEdgeEnhancementDetected,
-        List<ValidationEvidence> evidences,
-        ref double maxInteriorChange)
-    {
-        var results = new List<ComponentValidationResult>();
-
-        foreach (var comp in analysis.Components)
-        {
-            if (comp.Region == null) continue;
-            var reg = comp.Region;
-            if (reg.Width <= 0 || reg.Height <= 0) continue;
-            if (reg.X < 0 || reg.Y < 0 || reg.X >= 1.0 || reg.Y >= 1.0) continue;
-
-            int x = Math.Clamp((int)(reg.X * origMat.Width), 0, origMat.Width - 1);
-            int y = Math.Clamp((int)(reg.Y * origMat.Height), 0, origMat.Height - 1);
-            int w = Math.Clamp((int)(reg.Width * origMat.Width), 1, origMat.Width - x);
-            int h = Math.Clamp((int)(reg.Height * origMat.Height), 1, origMat.Height - y);
-
-            if (w < 6 || h < 6) continue;
-
-            var rect = new Rect(x, y, w, h);
-            using var subOrigGray = new Mat(origGray, rect);
-            using var subAlignedGray = new Mat(alignedGray, rect);
-            using var subOrigEdges = new Mat(origCoarseEdges, rect);
-            using var subRestEdges = new Mat(restCoarseEdges, rect);
-            using var subOrigLab = new Mat(origLab, rect);
-            using var subAlignedLab = new Mat(alignedLab, rect);
-            using var subDiff = new Mat(diffBinary, rect);
-            using var subEdgeAligned = new Mat(edgeAlignedChanges, rect);
-            using var subInterior = new Mat(interiorChanges, rect);
-            using var subNotEdgeDilated = new Mat(notEdgeDilated, rect);
-
-            var compSsim = CalculateSsim(subOrigGray, subAlignedGray);
-            using var compEdgeRes = CalculateTolerantEdgeAgreement(subOrigEdges, subRestEdges, effectiveTolerance);
-
-            // Part 6: Unexpected Edge Cluster in Interior (away from original edges)
-            using var interiorUnexpectedEdges = new Mat();
-            Cv2.BitwiseAnd(compEdgeRes.UnexpectedEdgeMap, subNotEdgeDilated, interiorUnexpectedEdges);
-
-            var subRestEdgeCount = Cv2.CountNonZero(subRestEdges);
-            var compMinCluster = Math.Max(10, minClusterPixels);
-            var (clusterCount, largestPixels, largestRatio, compClusterMap) =
-                AnalyzeUnexpectedEdgeClusters(interiorUnexpectedEdges, subRestEdgeCount, compMinCluster);
-            compClusterMap.Dispose();
-
-            var (_, normColorDiff) = CalculateColorMetrics(subOrigLab, subAlignedLab);
-            var (lumDelta, chromaDelta, chromaticDist) = CalculateLabColorShift(subOrigLab, subAlignedLab);
-
-            var totalSubPixels = w * h;
-            var totalChangedPixels = Cv2.CountNonZero(subDiff);
-            var totalChangedRatio = (double)totalChangedPixels / totalSubPixels;
-            var edgeAlignedPixels = Cv2.CountNonZero(subEdgeAligned);
-            var edgeAlignedRatio = (double)edgeAlignedPixels / totalSubPixels;
-            var interiorPixels = Cv2.CountNonZero(subInterior);
-            var interiorRatio = (double)interiorPixels / totalSubPixels;
-
-            var isProtected = IsProtectedOrHardwareComponent(comp);
-            var importance = comp.Importance ?? (isProtected ? "high" : "normal");
-
-            var compEvidences = new List<ValidationEvidence>();
-            var decisionHint = "Pass";
-
-            var isGlass = comp.Type.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
-                          (comp.Material ?? "").Contains("glass", StringComparison.OrdinalIgnoreCase);
-
-            var compChangedAreaThreshold = isGlass ? 0.35 : 0.05;
-
-            // Micro-region size awareness: require at least 20 interior pixels or 15% if region is smaller
-            var minInteriorPixels = Math.Min(20, Math.Max(5, (int)(totalSubPixels * 0.15)));
-            var isSignificantInterior = interiorRatio > compChangedAreaThreshold && interiorPixels >= minInteriorPixels;
-
-            // Micro-region & edge-corroboration awareness (Phase 4E.3 Tier Separation):
-            // In micro-regions where original edges are highly preserved (Recall >= 0.85)
-            // and chromatic color identity is intact (Delta C <= 8.0), boundary edge changes
-            // reflect photographic sharpening; emit Warning (Tier B / NeedsReview), not Critical.
-            var isPhotographicLuminanceShift = chromaticDist <= 8.0;
-            var isPhotoEdgeGain = photographicEdgeEnhancementDetected || evidences.Any(e => e.Type == "EdgeAlignedPhotometricChange" && e.Passed);
-            var isPhotographicEnhancement = isPhotoEdgeGain &&
-                                            isPhotographicLuminanceShift &&
-                                            (compEdgeRes.Recall >= 0.85 || Cv2.CountNonZero(subOrigEdges) <= 15);
-
-            var hasNewStructure = clusterCount > 0 && largestPixels >= compMinCluster && largestRatio >= 0.05 && interiorPixels >= minInteriorPixels;
-            var hasMissingStructure = compEdgeRes.MissingEdgeRatio > 0.40 && Cv2.CountNonZero(subOrigEdges) > 15;
-
-            var isCorroboratedPhysicalAddition = !isPhotographicEnhancement &&
-                                                 (largestPixels >= 60 ||
-                                                  interiorPixels >= 80 ||
-                                                  (compEdgeRes.Recall < 0.85 && Cv2.CountNonZero(subOrigEdges) > 15) ||
-                                                  (interiorRatio > edgeAlignedRatio && totalSubPixels >= 3000));
-
-            if (isProtected && !isGlass && ((chromaticDist > 8.0 && interiorRatio > compChangedAreaThreshold) || (hasNewStructure && isCorroboratedPhysicalAddition) || hasMissingStructure))
-            {
-                if (interiorRatio > maxInteriorChange)
-                    maxInteriorChange = interiorRatio;
-            }
-
-            if (hasNewStructure)
-            {
-                var severity = (isProtected && isCorroboratedPhysicalAddition)
-                    ? ValidationSeverity.Critical
-                    : ValidationSeverity.Warning;
-                decisionHint = "NeedsReview";
-
-                var msg = isProtected
-                    ? (severity == ValidationSeverity.Critical
-                        ? $"Added structure detected inside protected component: {comp.Id} ({largestPixels} px cluster, {largestRatio:P1} of component edges)."
-                        : $"Possible added detail detected inside protected component: {comp.Id} ({largestPixels} px cluster, {largestRatio:P1} of component edges). Requires human review.")
-                    : $"Unexpected localized structural cluster detected in component: {comp.Id} ({largestPixels} px cluster).";
-
-                var ev = new ValidationEvidence
-                {
-                    Category = comp.IsStructural ? ValidationEvidenceCategory.Structural : ValidationEvidenceCategory.Component,
-                    Type = "ComponentStructureAdded",
-                    Score = largestRatio,
-                    Threshold = 0.05,
-                    Severity = severity,
-                    Passed = false,
-                    Region = comp.Id,
-                    Message = msg
-                };
-                compEvidences.Add(ev);
-                evidences.Add(ev);
-            }
-
-            if (hasMissingStructure)
-            {
-                var severity = isProtected ? ValidationSeverity.Critical : ValidationSeverity.Warning;
-                if (decisionHint == "Pass") decisionHint = "NeedsReview";
-
-                var ev = new ValidationEvidence
-                {
-                    Category = comp.IsStructural ? ValidationEvidenceCategory.Structural : ValidationEvidenceCategory.Component,
-                    Type = "ComponentStructureRemoved",
-                    Score = compEdgeRes.MissingEdgeRatio,
-                    Threshold = 0.40,
-                    Severity = severity,
-                    Passed = false,
-                    Region = comp.Id,
-                    Message = $"Original structural edges missing from component: {comp.Id} ({compEdgeRes.MissingEdgeRatio:P1} missing)."
-                };
-                compEvidences.Add(ev);
-                evidences.Add(ev);
-            }
-
-            // Parts 4, 8 & 9: Interior Area Alteration vs. Chromatic Recoloring vs. Photometric Luminance Change
-            if (isSignificantInterior)
-            {
-                if (decisionHint == "Pass") decisionHint = "NeedsReview";
-
-                if (chromaticDist > 8.0)
-                {
-                    var severity = isProtected ? ValidationSeverity.Critical : ValidationSeverity.Warning;
-                    var ev = new ValidationEvidence
-                    {
-                        Category = ValidationEvidenceCategory.Component,
-                        Type = "ComponentColorIdentityChanged",
-                        Score = chromaticDist,
-                        Threshold = 8.0,
-                        Severity = severity,
-                        Passed = false,
-                        Region = comp.Id,
-                        Message = $"Component '{comp.Id}' exhibited chromatic color shift (Delta C = {chromaticDist:F1} > 8.0, interior changed {interiorRatio:P1}). Possible recoloring."
-                    };
-                    compEvidences.Add(ev);
-                    evidences.Add(ev);
-                }
-                else if (!hasNewStructure)
-                {
-                    var ev = new ValidationEvidence
-                    {
-                        Category = comp.IsStructural ? ValidationEvidenceCategory.Structural : ValidationEvidenceCategory.Component,
-                        Type = "PhotometricLuminanceChange",
-                        Score = interiorRatio,
-                        Threshold = compChangedAreaThreshold,
-                        Severity = ValidationSeverity.Warning,
-                        Passed = false,
-                        Region = comp.Id,
-                        Message = $"Component '{comp.Id}' interior luminance changed ({interiorRatio:P1} > {compChangedAreaThreshold:P1}, {interiorPixels} interior px, chromatic Delta C = {chromaticDist:F1} <= 8.0)."
-                    };
-                    compEvidences.Add(ev);
-                    evidences.Add(ev);
-                }
-            }
-            else if (totalChangedRatio > compChangedAreaThreshold && !hasNewStructure && !hasMissingStructure && compEdgeRes.Recall >= 0.85)
-            {
-                // Parts 3 & 5: Edge-Aligned Photometric Enhancement
-                var ev = new ValidationEvidence
-                {
-                    Category = ValidationEvidenceCategory.Component,
-                    Type = "EdgeAlignedPhotometricChange",
-                    Score = edgeAlignedRatio,
-                    Threshold = compChangedAreaThreshold,
-                    Severity = ValidationSeverity.Info,
-                    Passed = true,
-                    Region = comp.Id,
-                    Message = $"Component '{comp.Id}' exhibited photographic edge enhancement ({edgeAlignedRatio:P1} edge-aligned, {interiorRatio:P1} interior). Physical geometry preserved."
-                };
-                compEvidences.Add(ev);
-                evidences.Add(ev);
-            }
-
-            results.Add(new ComponentValidationResult
-            {
-                ComponentId = comp.Id,
-                ComponentType = comp.Type,
-                Region = comp.Region,
-                IsStructural = comp.IsStructural,
-                Importance = importance,
-                StructuralSimilarity = compSsim,
-                EdgePrecision = compEdgeRes.Precision,
-                EdgeRecall = compEdgeRes.Recall,
-                EdgeF1 = compEdgeRes.F1,
-                UnexpectedEdgeRatio = compEdgeRes.UnexpectedEdgeRatio,
-                MissingEdgeRatio = compEdgeRes.MissingEdgeRatio,
-                UnexpectedEdgeClusterCount = clusterCount,
-                LargestUnexpectedEdgeClusterPixels = largestPixels,
-                LargestUnexpectedEdgeClusterRatio = largestRatio,
-                NormalizedColorDifference = normColorDiff,
-                ChangedAreaPercentage = totalChangedRatio,
-                DecisionHint = decisionHint,
-                Evidences = compEvidences,
-                TotalChangedAreaRatio = totalChangedRatio,
-                EdgeAlignedChangedAreaRatio = edgeAlignedRatio,
-                InteriorChangedAreaRatio = interiorRatio,
-                TotalPixels = totalSubPixels,
-                TotalChangedPixels = totalChangedPixels,
-                EdgeAlignedChangedPixels = edgeAlignedPixels,
-                InteriorChangedPixels = interiorPixels,
-                ColorIdentityDelta = chromaticDist,
-                LuminanceDelta = lumDelta,
-                ChromaDelta = chromaDelta,
-                StructuralBoundaryShift = compEdgeRes.MeanDist
-            });
-        }
-
-        return results;
-    }
-
-    private static void DrawComponentRegions(Mat mat, List<ComponentValidationResult> compResults)
-    {
-        foreach (var comp in compResults)
-        {
-            if (comp.Region == null) continue;
-            var x = (int)(comp.Region.X * mat.Width);
-            var y = (int)(comp.Region.Y * mat.Height);
-            var w = (int)(comp.Region.Width * mat.Width);
-            var h = (int)(comp.Region.Height * mat.Height);
-
-            var color = comp.DecisionHint switch
-            {
-                "Reject" => new Scalar(0, 0, 255), // Red
-                "NeedsReview" => new Scalar(0, 165, 255), // Orange
-                _ => new Scalar(0, 255, 0) // Green
-            };
-
-            Cv2.Rectangle(mat, new Rect(x, y, w, h), color, 2);
-            var label = $"{comp.ComponentId} ({comp.DecisionHint})";
-            Cv2.PutText(mat, label, new Point(x + 4, Math.Max(16, y + 16)), HersheyFonts.HersheySimplex, 0.45, color, 1);
-        }
-    }
 
     private static double CalculateSilhouetteSimilarity(Mat gray1, Mat gray2, Mat? mask = null)
     {
@@ -1403,48 +716,7 @@ public class OpenCvImageValidator : ILocalImageValidator
         return (double)interCount / uniCount;
     }
 
-    private static (double RawDiff, double NormDiff) CalculateColorMetrics(Mat lab1, Mat lab2)
-    {
-        var mean1 = Cv2.Mean(lab1);
-        var mean2 = Cv2.Mean(lab2);
 
-        // Raw color difference (normalized L*a*b* Euclidean distance of means)
-        var dL = (mean1.Val0 - mean2.Val0) / 255.0;
-        var da = (mean1.Val1 - mean2.Val1) / 255.0;
-        var db = (mean1.Val2 - mean2.Val2) / 255.0;
-        var rawDiff = Math.Sqrt(dL * dL + da * da + db * db);
-
-        // Normalized spatial color distribution: subtract global shift before measuring
-        using var shifted2 = new Mat();
-        Cv2.Subtract(lab2, new Scalar(mean2.Val0 - mean1.Val0, mean2.Val1 - mean1.Val1, mean2.Val2 - mean1.Val2), shifted2);
-
-        using var diff = new Mat();
-        Cv2.Absdiff(lab1, shifted2, diff);
-        var diffMean = Cv2.Mean(diff);
-        var normDiff = (diffMean.Val0 + diffMean.Val1 + diffMean.Val2) / (3.0 * 255.0);
-
-        return (rawDiff, normDiff);
-    }
-
-    private static double CalculateLargestConnectedRegionPercentage(Mat diffBinary, int totalPixels)
-    {
-        using var labels = new Mat();
-        using var stats = new Mat();
-        using var centroids = new Mat();
-
-        var numLabels = Cv2.ConnectedComponentsWithStats(diffBinary, labels, stats, centroids);
-        if (numLabels <= 1) return 0.0;
-
-        var maxArea = 0;
-        for (int i = 1; i < numLabels; i++)
-        {
-            var area = stats.At<int>(i, (int)ConnectedComponentsTypes.Area);
-            if (area > maxArea)
-                maxArea = area;
-        }
-
-        return (double)maxArea / totalPixels;
-    }
 
     private static (double MaxInteriorChange, double MaxEdgeAlignedChange) EvaluateProtectedAreas(
         Mat diffBinary,
@@ -1482,7 +754,7 @@ public class OpenCvImageValidator : ILocalImageValidator
             var edgeRatio = (double)subEdgeChanged / subPixels;
             var interiorRatio = (double)subInteriorChanged / subPixels;
 
-            var (lumDelta, chromaDelta, chromaticDist) = CalculateLabColorShift(subOrigLab, subAlignedLab);
+            var (lumDelta, chromaDelta, chromaticDist) = OpenCvPhotometricMetrics.CalculateLabColorShift(subOrigLab, subAlignedLab);
 
             var minInteriorPixels = Math.Min(20, Math.Max(5, (int)(subPixels * 0.15)));
             var isSignificantInterior = interiorRatio > threshold && subInteriorChanged >= minInteriorPixels;
@@ -1543,62 +815,7 @@ public class OpenCvImageValidator : ILocalImageValidator
         return (maxInteriorChange, maxEdgeAlignedChange);
     }
 
-    private static (double LumDelta, double ChromaDelta, double ChromaticDist) CalculateLabColorShift(Mat origLab, Mat alignedLab)
-    {
-        var meanOrig = Cv2.Mean(origLab);
-        var meanAligned = Cv2.Mean(alignedLab);
 
-        var lumDelta = Math.Abs(meanAligned[0] - meanOrig[0]);
-        var da = meanAligned[1] - meanOrig[1];
-        var db = meanAligned[2] - meanOrig[2];
-        var chromaticDist = Math.Sqrt(da * da + db * db);
-
-        var cOrig = Math.Sqrt(meanOrig[1] * meanOrig[1] + meanOrig[2] * meanOrig[2]);
-        var cAligned = Math.Sqrt(meanAligned[1] * meanAligned[1] + meanAligned[2] * meanAligned[2]);
-        var chromaDelta = Math.Abs(cAligned - cOrig);
-
-        return (lumDelta, chromaDelta, chromaticDist);
-    }
-
-    private static Mat CreateColorDeltaMap(Mat origLab, Mat alignedLab)
-    {
-        Cv2.Split(origLab, out var origChannels);
-        Cv2.Split(alignedLab, out var alignedChannels);
-
-        using var da = new Mat();
-        using var db = new Mat();
-        Cv2.Absdiff(alignedChannels[1], origChannels[1], da);
-        Cv2.Absdiff(alignedChannels[2], origChannels[2], db);
-
-        using var da16 = new Mat();
-        using var db16 = new Mat();
-        da.ConvertTo(da16, MatType.CV_16SC1);
-        db.ConvertTo(db16, MatType.CV_16SC1);
-
-        using var da2 = new Mat();
-        using var db2 = new Mat();
-        Cv2.Multiply(da16, da16, da2);
-        Cv2.Multiply(db16, db16, db2);
-
-        using var sumSq = new Mat();
-        Cv2.Add(da2, db2, sumSq);
-
-        using var sumSq32 = new Mat();
-        sumSq.ConvertTo(sumSq32, MatType.CV_32FC1);
-
-        using var dist32 = new Mat();
-        Cv2.Sqrt(sumSq32, dist32);
-
-        using var colorDeltaMap = new Mat();
-        dist32.ConvertTo(colorDeltaMap, MatType.CV_8UC1, 8.5);
-        var colorHeatmap = new Mat();
-        Cv2.ApplyColorMap(colorDeltaMap, colorHeatmap, ColormapTypes.Turbo);
-
-        foreach (var c in origChannels) c.Dispose();
-        foreach (var c in alignedChannels) c.Dispose();
-
-        return colorHeatmap;
-    }
 
     private static void DrawProtectedRegions(Mat mat, FurnitureAnalysis analysis)
     {
@@ -1626,181 +843,13 @@ public class OpenCvImageValidator : ILocalImageValidator
         }
     }
 
-    private static Mat ResizeToMaxDimension(Mat src, int maxDim)
-    {
-        if (src.Width <= maxDim && src.Height <= maxDim)
-            return src.Clone();
 
-        var scale = Math.Min((double)maxDim / src.Width, (double)maxDim / src.Height);
-        var newWidth = Math.Max(1, (int)(src.Width * scale));
-        var newHeight = Math.Max(1, (int)(src.Height * scale));
 
-        var dst = new Mat();
-        Cv2.Resize(src, dst, new Size(newWidth, newHeight), 0, 0, InterpolationFlags.Area);
-        return dst;
-    }
-
-    private static Mat ResizeToMatch(Mat src, int targetWidth, int targetHeight)
-    {
-        var dst = new Mat();
-        Cv2.Resize(src, dst, new Size(targetWidth, targetHeight), 0, 0, InterpolationFlags.Area);
-        return dst;
-    }
-
-    public static (Mat FurnitureMask, Mat SceneMask, Mat RemovableMask, Mat UncertainMask, Mat BoundaryMask)
-    BuildExplicitValidationMasks(int width, int height, Mat origGray, FurnitureAnalysis analysis)
-    {
-        var rawFurniture = new Mat(height, width, MatType.CV_8UC1, new Scalar(0));
-        var uncertain = new Mat(height, width, MatType.CV_8UC1, new Scalar(0));
-        var removable = new Mat(height, width, MatType.CV_8UC1, new Scalar(0));
-
-        // 1. Components
-        foreach (var comp in analysis.Components)
-        {
-            if (comp.Region != null)
-            {
-                var rx = Math.Clamp((int)(comp.Region.X * width), 0, width - 1);
-                var ry = Math.Clamp((int)(comp.Region.Y * height), 0, height - 1);
-                var rw = Math.Clamp((int)(comp.Region.Width * width), 1, width - rx);
-                var rh = Math.Clamp((int)(comp.Region.Height * height), 1, height - ry);
-                Cv2.Rectangle(rawFurniture, new Rect(rx, ry, rw, rh), new Scalar(255), -1);
-            }
-        }
-
-        // 2. Protected Regions
-        foreach (var pr in analysis.ProtectedRegions)
-        {
-            var rx = Math.Clamp((int)(pr.X * width), 0, width - 1);
-            var ry = Math.Clamp((int)(pr.Y * height), 0, height - 1);
-            var rw = Math.Clamp((int)(pr.Width * width), 1, width - rx);
-            var rh = Math.Clamp((int)(pr.Height * height), 1, height - ry);
-            Cv2.Rectangle(rawFurniture, new Rect(rx, ry, rw, rh), new Scalar(255), -1);
-        }
-
-        // 3. Scene Objects with Region Precedence, Occlusion Model, & Conservative Ownership Safety
-        using var tempDilated = new Mat();
-        using var tempEroded = new Mat();
-        using var tempDilateKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
-        using var tempErodeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(5, 5));
-        Cv2.Dilate(rawFurniture, tempDilated, tempDilateKernel);
-        Cv2.Erode(rawFurniture, tempEroded, tempErodeKernel);
-        using var initialBoundaryMask = new Mat();
-        Cv2.Subtract(tempDilated, tempEroded, initialBoundaryMask);
-
-        foreach (var so in analysis.SceneObjects)
-        {
-            if (so.Region != null)
-            {
-                var rx = Math.Clamp((int)(so.Region.X * width), 0, width - 1);
-                var ry = Math.Clamp((int)(so.Region.Y * height), 0, height - 1);
-                var rw = Math.Clamp((int)(so.Region.Width * width), 1, width - rx);
-                var rh = Math.Clamp((int)(so.Region.Height * height), 1, height - ry);
-                var rect = new Rect(rx, ry, rw, rh);
-
-                // Check overlap with existing furniture mask and furniture boundary mask
-                using var subMask = new Mat(rawFurniture, rect);
-                using var boundarySub = new Mat(initialBoundaryMask, rect);
-
-                bool isReflectionOnGlass = so.Classification == SceneClassification.Reflection &&
-                                           so.Occlusion == OcclusionType.SceneOnly;
-
-                bool hasFurnitureOverlap = (so.OverlapsFurniture || Cv2.CountNonZero(subMask) > 0) && !isReflectionOnGlass;
-                bool touchesBoundary = Cv2.CountNonZero(boundarySub) > 0;
-
-                var desc = (so.Id + " " + so.Description).ToLowerInvariant();
-                bool isPotentialFurnitureFeature = desc.Contains("appliance") || desc.Contains("microwave") ||
-                                                   desc.Contains("oven") || desc.Contains("stove") ||
-                                                   desc.Contains("range") || desc.Contains("cooktop") ||
-                                                   desc.Contains("dishwasher") || desc.Contains("sink") ||
-                                                   desc.Contains("faucet") || desc.Contains("tap") ||
-                                                   desc.Contains("fridge") || desc.Contains("refrigerator") ||
-                                                   desc.Contains("hood") || desc.Contains("handle") ||
-                                                   desc.Contains("knob") || desc.Contains("pull") ||
-                                                   desc.Contains("hinge") || desc.Contains("hardware") ||
-                                                   desc.Contains("trim") || desc.Contains("moulding") ||
-                                                   desc.Contains("molding") || desc.Contains("decoration") ||
-                                                   desc.Contains("attached") || desc.Contains("integrated") ||
-                                                   desc.Contains("built-in");
-
-                bool isLowConfidence = so.Confidence < 0.85;
-
-                bool isOccludingFurniture = so.Occlusion == OcclusionType.FurniturePartiallyOccluded ||
-                                            so.Occlusion == OcclusionType.FurnitureHeavilyOccluded ||
-                                            so.Occlusion == OcclusionType.Uncertain;
-
-                bool isOwnershipUnclear = so.Classification == SceneClassification.Uncertain ||
-                                          so.Precedence == RegionPrecedence.Uncertain ||
-                                          (string.IsNullOrWhiteSpace(so.Id) && string.IsNullOrWhiteSpace(so.Description));
-
-                bool forceUncertain = isLowConfidence ||
-                                      hasFurnitureOverlap ||
-                                      touchesBoundary ||
-                                      isPotentialFurnitureFeature ||
-                                      isOccludingFurniture ||
-                                      isOwnershipUnclear;
-
-                bool isRemovableClass = so.IsRemovable ||
-                                        so.Classification == SceneClassification.RemovableClutter ||
-                                        so.Classification == SceneClassification.Person ||
-                                        so.Classification == SceneClassification.Reflection;
-
-                // Precedence: Furniture protection always wins over removal permission
-                if (forceUncertain)
-                {
-                    // Overlap, boundary touch, low confidence, or potential furniture element resolves to Uncertain
-                    Cv2.Rectangle(uncertain, rect, new Scalar(255), -1);
-                    Cv2.Rectangle(rawFurniture, rect, new Scalar(255), -1);
-                }
-                else if (isRemovableClass && so.Precedence == RegionPrecedence.RemovableScene)
-                {
-                    Cv2.Rectangle(removable, rect, new Scalar(255), -1);
-                }
-                else if (so.Classification == SceneClassification.PermanentEnvironment || so.Precedence == RegionPrecedence.PermanentEnvironment)
-                {
-                    // Permanent environment (e.g. wall/floor), not furniture
-                }
-                else
-                {
-                    Cv2.Rectangle(rawFurniture, rect, new Scalar(255), -1);
-                }
-            }
-        }
-
-        // Fallback if no components were given
-        if (Cv2.CountNonZero(rawFurniture) == 0)
-        {
-            using var silMat = new Mat();
-            Cv2.Threshold(origGray, silMat, 0, 255, ThresholdTypes.Otsu | ThresholdTypes.Binary);
-            silMat.CopyTo(rawFurniture);
-        }
-
-        // Dilate to form FurnitureValidationMask with conservative expansion around boundaries (Specification 1)
-        var furnitureValidationMask = new Mat();
-        using var dilateKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
-        Cv2.Dilate(rawFurniture, furnitureValidationMask, dilateKernel);
-
-        // Boundary mask: dilated minus eroded
-        var boundaryMask = new Mat();
-        using var erodeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(5, 5));
-        using var eroded = new Mat();
-        Cv2.Erode(rawFurniture, eroded, erodeKernel);
-        Cv2.Subtract(furnitureValidationMask, eroded, boundaryMask);
-        rawFurniture.Dispose();
-
-        // Scene mask: NOT of FurnitureValidationMask
-        var sceneValidationMask = new Mat();
-        Cv2.BitwiseNot(furnitureValidationMask, sceneValidationMask);
-
-        // Removable must be outside furnitureValidationMask (unless glass reflection)
-        Cv2.BitwiseAnd(removable, sceneValidationMask, removable);
-
-        return (furnitureValidationMask, sceneValidationMask, removable, uncertain, boundaryMask);
-    }
 
     private static double CalculateSsimMasked(Mat img1, Mat img2, Mat mask)
     {
         if (mask == null || Cv2.CountNonZero(mask) == 0)
-            return CalculateSsim(img1, img2);
+            return OpenCvPhotometricMetrics.CalculateSsim(img1, img2);
 
         const double c1 = 6.5025;
         const double c2 = 58.5225;
@@ -1861,7 +910,7 @@ public class OpenCvImageValidator : ILocalImageValidator
     private static (double RawDiff, double NormDiff) CalculateColorMetricsMasked(Mat lab1, Mat lab2, Mat mask)
     {
         if (mask == null || Cv2.CountNonZero(mask) == 0)
-            return CalculateColorMetrics(lab1, lab2);
+            return OpenCvPhotometricMetrics.CalculateColorMetrics(lab1, lab2);
 
         var mean1 = Cv2.Mean(lab1, mask);
         var mean2 = Cv2.Mean(lab2, mask);
@@ -1903,7 +952,7 @@ public class OpenCvImageValidator : ILocalImageValidator
 
             using var sub1 = new Mat(origLab, new Rect(rx, ry, rw, rh));
             using var sub2 = new Mat(alignedLab, new Rect(rx, ry, rw, rh));
-            var (cRaw, _) = CalculateColorMetrics(sub1, sub2);
+            var (cRaw, _) = OpenCvPhotometricMetrics.CalculateColorMetrics(sub1, sub2);
 
             using var diffSub = new Mat();
             Cv2.Absdiff(sub1, sub2, diffSub);

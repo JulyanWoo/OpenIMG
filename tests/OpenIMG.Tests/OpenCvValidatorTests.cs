@@ -9,6 +9,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Integration)]
 public class OpenCvValidatorTests : IDisposable
 {
     private readonly string _tempDir;

@@ -4,6 +4,11 @@ using OpenIMG.Core.Models;
 
 namespace OpenIMG.Infrastructure.ImageProcessing;
 
+/// <summary>
+/// Backward-compatible forwarding facade for callers that still import the
+/// historical Infrastructure namespace. The implementation lives exclusively
+/// in OpenIMG.Application.Analysis.OpenCvQualityAnalyzer.
+/// </summary>
 public static class OpenCvQualityAnalyzer
 {
     public static LocalImageQualityAssessment Analyze(string imagePath) =>

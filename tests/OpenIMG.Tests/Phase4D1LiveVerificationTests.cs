@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4D1LiveVerificationTests
 {
     private readonly ITestOutputHelper _output;
@@ -56,6 +57,7 @@ public class Phase4D1LiveVerificationTests
         var policy = new RemoteValidationPolicy(options);
         var logger = NullLogger<Phase4D1LiveVerificationService>.Instance;
 
+        var isolatedArtifactsRoot = TestArtifactWorkspace.Create("phase4d-routing");
         var service = new Phase4D1LiveVerificationService(
             validator,
             decisionEngine,
@@ -64,7 +66,7 @@ public class Phase4D1LiveVerificationTests
             logger,
             webClient: null);
 
-        var summary = await service.ExecuteVerificationAsync(repoRoot, msg => _output.WriteLine(msg));
+        var summary = await service.ExecuteVerificationAsync(repoRoot, msg => _output.WriteLine(msg), artifactOutputRoot: isolatedArtifactsRoot);
 
         // 1. Case 1 Assertions: Low-Risk Accepted -> comparative skipped
         Assert.Equal(ValidationDecision.Accepted, summary.Case1_Barrier3);
@@ -104,7 +106,7 @@ public class Phase4D1LiveVerificationTests
         Assert.True(summary.ReadyForConditionalProductionPilot, "ReadyForConditionalProductionPilot must be true");
 
         // 5. Artifact Verification
-        var baseDir = Path.Combine(repoRoot, "calibration", "phase4d-live");
+        var baseDir = isolatedArtifactsRoot;
         Assert.True(File.Exists(Path.Combine(baseDir, "case_low_risk", "source_reference.json")));
         Assert.True(File.Exists(Path.Combine(baseDir, "case_low_risk", "routing_decision.json")));
         Assert.True(File.Exists(Path.Combine(baseDir, "case_low_risk", "local_validation.json")));

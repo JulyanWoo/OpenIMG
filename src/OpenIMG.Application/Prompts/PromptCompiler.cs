@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using OpenIMG.Application.Abstractions.Analysis;
 using OpenIMG.Application.Configuration;
 using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
@@ -214,6 +215,37 @@ The JSON must follow this exact schema:
 }}";
     }
 
+    /// <summary>
+    /// Canonical product entry point. The explicit adapter keeps the staged
+    /// migration visible and preserves the existing prompt output contract.
+    /// </summary>
+    public static string BuildRestorationPrompt(
+        FurnitureAnalysisContract contract,
+        IFurnitureAnalysisContractAdapter projection,
+        int attemptNumber = 1,
+        string? failureFeedback = null,
+        string version = CurrentRestorationVersion,
+        OpenImgOptions? options = null,
+        AnalysisSource analysisSource = AnalysisSource.GeminiFallback,
+        List<LocalPromptAssembly>? assemblies = null,
+        List<string>? individualCriticalRegionIds = null,
+        PhotographicRestorationIntent? intent = null)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(projection);
+
+        return BuildRestorationPrompt(
+            projection.ToLegacy(contract),
+            attemptNumber,
+            failureFeedback,
+            version,
+            options,
+            analysisSource,
+            assemblies,
+            individualCriticalRegionIds,
+            intent);
+    }
+
     public static string BuildRestorationPrompt(
         FurnitureAnalysis analysis,
         int attemptNumber = 1,
@@ -230,22 +262,10 @@ The JSON must follow this exact schema:
             return BuildLegacyRestorationPrompt(analysis, attemptNumber, failureFeedback, version);
         }
 
-        var isExplicitLegacyProfile = options != null && (
-            string.Equals(options.RestorationProfile, "Conservative", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(options.RestorationProfile, "Permissive", StringComparison.OrdinalIgnoreCase));
-
-        var isHighQualityConservative = !isExplicitLegacyProfile && (
-            options?.RestorationProfile?.Equals("HighQualityConservative", StringComparison.OrdinalIgnoreCase) == true ||
-            options?.PhotographicEnhancementProfile == PhotographicEnhancementProfile.Strong);
-
-        if (options?.RestorationProfile?.Equals("HighQualityConservative", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            isHighQualityConservative = true;
-        }
-
-        var isConservative = !isHighQualityConservative && (options == null ||
-                             options.RestorationProfile.Equals("Conservative", StringComparison.OrdinalIgnoreCase) ||
-                             (!options.AllowSceneCleanup && !options.AllowPersonRemoval && !options.AllowReflectionCleanup && !options.AllowZoomOut && !options.AllowOutpainting));
+        // RestorationProfile is a legacy setting and must not override the
+        // independent photographic, cleanup, or person-removal policies.
+        var isHighQualityConservative = options?.PhotographicEnhancementProfile == PhotographicEnhancementProfile.Strong;
+        var isConservative = options == null || options.PhotographicEnhancementProfile == PhotographicEnhancementProfile.Light;
 
         var sb = new StringBuilder();
 
@@ -263,9 +283,10 @@ The JSON must follow this exact schema:
         sb.AppendLine($"Prompt Version: {version}");
         sb.AppendLine($"Attempt: {attemptNumber}");
         sb.AppendLine();
-        sb.AppendLine("CRITICAL MANDATE — THE ORIGINAL IMAGE ALWAYS WINS:");
-        sb.AppendLine("The source photograph is the highest-authority visual reference. Structured local analysis is supplemental.");
-        sb.AppendLine("If a structured constraint conflicts with clearly visible source evidence, preserve the source photograph.");
+        sb.AppendLine("CRITICAL MANDATE — ORIGINAL AUTHORITY FOR PERMANENT PHYSICAL TRUTH:");
+        sb.AppendLine("The source photograph is the highest-authority reference for permanent furniture, hardware, fixtures, and architecture. Structured local analysis is supplemental.");
+        sb.AppendLine("Apply the separate scene-cleanup and person-removal policies below; do not restore temporary clutter merely because it appears in the source.");
+        sb.AppendLine("If a structured constraint conflicts with clearly visible permanent physical evidence, preserve the source-supported structure.");
         sb.AppendLine("Semantic naming, color tags, or bounding coordinates must NEVER override visible source appearance.");
         sb.AppendLine();
 
@@ -280,11 +301,6 @@ The JSON must follow this exact schema:
             sb.AppendLine("- The final image should look like a much better, professional modern photograph of the exact same real furniture installation.");
             sb.AppendLine("- The improvement should be immediately noticeable side-by-side with the original.");
             sb.AppendLine("- Do not return a nearly unchanged copy when the source has blur, haze, low contrast, poor white balance, or weak color.");
-            if ((options?.SceneCleanupMode ?? SceneCleanupMode.SafeTemporaryOnly) == SceneCleanupMode.SafeTemporaryOnly)
-            {
-                sb.AppendLine("- SAFE TEMPORARY CLEANUP: Remove only clearly detached temporary scene clutter such as loose bags, tools, paint trays, packaging, bottles, rags, or construction debris when it is visibly separate from furniture and architecture.");
-                sb.AppendLine("- Preserve permanent walls, floors, switches, outlets, countertops, sinks, appliances, installed hardware, furniture, and any object whose status is uncertain. Never reconstruct hidden furniture after cleanup.");
-            }
             sb.AppendLine();
             sb.AppendLine("STRONG PHOTOGRAPHIC QUALITY IMPROVEMENTS REQUIRED:");
             sb.AppendLine("- Sharpening & Clarity: Strongly improve perceived sharpness, optical clarity, tonal separation, and edge definition. Recover blur/haze without halos. For blurry/hazy scenes, recover macro clarity and contrast—do NOT invent unsupported micro-detail (screws, seams, textures, hardware, or panel lines).");
@@ -309,37 +325,18 @@ The JSON must follow this exact schema:
             sb.AppendLine("- SUMMARY: Same furniture, much better photograph.");
             sb.AppendLine();
 
-            var cleanupMode = options?.SceneCleanupMode ?? SceneCleanupMode.SafeTemporaryOnly;
             var safeClutter = analysis.SceneObjects
                 .Where(s => s.IsRemovable && s.Classification == SceneClassification.RemovableClutter && s.Occlusion == OcclusionType.SceneOnly && s.Confidence >= 0.65)
                 .ToList();
             bool hasClutterStrings = analysis.RemovableClutter != null && analysis.RemovableClutter.Count > 0;
 
-            if (cleanupMode == SceneCleanupMode.SafeTemporaryOnly && (safeClutter.Count > 0 || hasClutterStrings))
+            if (safeClutter.Count > 0 || hasClutterStrings)
             {
-                sb.AppendLine("SAFE TEMPORARY SCENE CLUTTER CLEANUP DIRECTIVE:");
+                sb.AppendLine("LOCAL DETECTOR EVIDENCE (SUPPORTING ONLY; NOT THE CLEANUP GATE):");
                 var clutterDetails = safeClutter.Count > 0
                     ? string.Join(", ", safeClutter.Select(c => c.Description))
                     : string.Join(", ", analysis.RemovableClutter!);
-                sb.AppendLine($"- Permitted to safely remove only clearly temporary clutter that does not belong to the furniture installation, such as: {clutterDetails} (loose bags, stools, tools, packaging, rags, bottles, or miscellaneous countertop objects).");
-                sb.AppendLine("- Occlusion Safety: If temporary clutter partially occludes furniture, remove it ONLY if hidden continuation is low-risk and obvious. Never invent hidden furniture geometry after removing clutter.");
-                sb.AppendLine("- PERMANENT DETAIL PRESERVATION: Do NOT remove electrical switches, outlets, countertops, sinks, integrated appliances, cabinet handles, hinges, hardware, installed decorations, fixed architectural elements, or persistent scene details.");
-                sb.AppendLine();
-            }
-            else if (cleanupMode == SceneCleanupMode.SafeTemporaryOnly)
-            {
-                // The local object detector is deliberately conservative and may not name every
-                // loose item in a real photograph. Let the image itself establish eligibility,
-                // but never turn an ambiguous scene feature into a cleanup target.
-                sb.AppendLine("CONSERVATIVE VISUAL SCENE CLEANUP CHECK:");
-                sb.AppendLine("- Inspect the original photograph itself for clearly detached temporary clutter on a floor, counter, or surrounding scene surface. You may remove it only when it is visibly separate, non-structural, and its absence does not require reconstructing hidden furniture or architecture.");
-                sb.AppendLine("- If an item could be furniture, installed hardware, a wall/floor feature, an appliance, a fixture, or an intentional object, preserve it exactly. Uncertainty means preserve.");
-                sb.AppendLine("- Never invent replacement panels, shelves, supports, frames, walls, floors, or background after any cleanup.");
-                sb.AppendLine();
-            }
-            else if (cleanupMode == SceneCleanupMode.Disabled)
-            {
-                sb.AppendLine("SCENE CLEANUP: Disabled. Preserve all scene objects and background elements exactly.");
+                sb.AppendLine($"- High-confidence removable-object candidates identified: {clutterDetails}.");
                 sb.AppendLine();
             }
 
@@ -365,9 +362,9 @@ The JSON must follow this exact schema:
         {
             sb.AppendLine("This is strict photographic restoration.");
             sb.AppendLine();
-            sb.AppendLine("Preserve the complete original scene exactly.");
+            sb.AppendLine("Preserve permanent furniture, architecture, and fixtures exactly. Apply only the separately specified cleanup policies below.");
             sb.AppendLine();
-            sb.AppendLine("Do not remove, add, replace, reconstruct, clean up, relocate, or redesign any physical object, person, reflection, background element, furniture component, hardware element, decoration, or environmental detail.");
+            sb.AppendLine("Do not add, replace, reconstruct, relocate, or redesign any permanent physical object, furniture component, hardware element, decoration, or environmental detail.");
             sb.AppendLine();
             sb.AppendLine("Do not zoom out.");
             sb.AppendLine("Do not outpaint.");
@@ -377,6 +374,8 @@ The JSON must follow this exact schema:
             sb.AppendLine("Only improve photographic quality.");
             sb.AppendLine();
         }
+
+        AppendSceneAndPersonCleanupPolicy(sb, analysis, options);
 
         if (analysisSource == AnalysisSource.Local)
         {
@@ -673,10 +672,8 @@ The JSON must follow this exact schema:
 
             sb.AppendLine("STRICT PROHIBITIONS:");
             sb.AppendLine("- NO generative scene reconstruction.");
-            sb.AppendLine("- NO object removal.");
-            sb.AppendLine("- NO person removal.");
-            sb.AppendLine("- NO reflection removal.");
-            sb.AppendLine("- NO background cleanup.");
+            sb.AppendLine("- No removal of permanent objects or any object excluded by the active cleanup policy.");
+            sb.AppendLine("- No reflection removal unless separately authorized.");
             sb.AppendLine("- NO reframing.");
             sb.AppendLine("- NO zoom-out.");
             sb.AppendLine("- NO outpainting.");
@@ -704,17 +701,12 @@ The JSON must follow this exact schema:
             sb.AppendLine("     Do NOT make wood warmer or more luxurious just for style. Do NOT whiten surfaces unnaturally. Do NOT replace marble/stone patterning.");
             sb.AppendLine();
 
-            sb.AppendLine("2. CONTROLLED SCENE CLEANUP (ELIMINATE CLUTTER & TRASH):");
-            sb.AppendLine("   - Remove only clearly non-furniture elements: people, accidental human reflections, temporary bottles, containers, tools, loose objects, cloths, trash, dirt, construction debris, loose countertop clutter, minor dust, or incidental visual mess.");
-            sb.AppendLine("   - Do NOT remove furniture handles, hinges, rails, struts, decorative trims, fixed lighting, permanent accessories, structural parts, or fixed backsplash features.");
-            sb.AppendLine("   - Occlusion Safety: If a removable object covers part of the furniture, only reconstruct hidden furniture if the continuation is obvious from nearby evidence; otherwise preserve or minimize cleanup. Never invent new furniture design details.");
-            sb.AppendLine("   - If uncertain whether an object belongs to the furniture, PRESERVE it.");
-            sb.AppendLine();
-
-            sb.AppendLine("3. REFLECTION DIRECTIVE (REMOVE PEOPLE & UNWANTED REFLECTIONS):");
-            sb.AppendLine("   - Do not globally remove all reflections. Preserve reflections necessary to represent glass, mirrors, glossy finishes, metal, and reflective furniture materials.");
-            sb.AppendLine("   - Only remove incidental reflections of the photographer, camera, unrelated person, or temporary foreign object, and only when doing so does not alter real material appearance, geometry, or product structure.");
-            sb.AppendLine();
+            if (options?.AllowReflectionCleanup == true)
+            {
+                sb.AppendLine("REFLECTION CLEANUP (SEPARATE POLICY):");
+                sb.AppendLine("   - Remove only clearly incidental photographer/camera reflections. Preserve reflections that define glass, mirror, metal, or glossy material appearance.");
+                sb.AppendLine();
+            }
 
             sb.AppendLine("STRICT PROHIBITIONS (FURNITURE PRESERVATION):");
             sb.AppendLine("- DO NOT alter furniture geometry, layout, dimensions, proportions, or alignment.");
@@ -769,19 +761,66 @@ The JSON must follow this exact schema:
         }
         else
         {
-            sb.AppendLine("Generate and output a cleanly restored, high-quality photographic image of this furniture, removing clutter and dirt, enhancing colors, and preserving the exact furniture structure as specified.");
+            sb.AppendLine("Generate and output a high-quality photographic restoration, applying only the active scene-cleanup and person-removal policies while preserving the exact permanent furniture structure.");
             sb.AppendLine("The expected output is the restored image, not text.");
         }
 
         var finalPrompt = sb.ToString();
-        const int MaxSafePromptCharacters = 14000;
-        if (finalPrompt.Length > MaxSafePromptCharacters)
+        // Product calls carry their configured budget. Keep the historical limit
+        // for legacy callers without options; never trim structural instructions.
+        var maxPromptCharacters = options?.RestorationPromptMaxCharacters ?? 14000;
+        if (maxPromptCharacters <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "RestorationPromptMaxCharacters must be positive.");
+        if (finalPrompt.Length > maxPromptCharacters)
         {
             throw new InvalidOperationException(
-                $"PromptComplexityExceeded: Compacted restoration prompt length ({finalPrompt.Length} chars) exceeds the safe Gemini generation budget of {MaxSafePromptCharacters} characters.");
+                $"PromptComplexityExceeded: Restoration prompt length ({finalPrompt.Length} chars) exceeds the configured generation budget of {maxPromptCharacters} characters.");
         }
 
         return finalPrompt;
+    }
+
+    private static void AppendSceneAndPersonCleanupPolicy(
+        StringBuilder sb,
+        FurnitureAnalysis analysis,
+        OpenImgOptions? options)
+    {
+        var cleanupMode = options?.SceneCleanupMode ?? SceneCleanupMode.Disabled;
+        var personMode = options?.PersonRemovalMode ?? PersonRemovalMode.Disabled;
+
+        sb.AppendLine("SCENE CLEANUP:");
+        switch (cleanupMode)
+        {
+            case SceneCleanupMode.SafeTemporaryOnly:
+                sb.AppendLine("SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)");
+                sb.AppendLine("Inspect the full photo and remove clearly temporary, loose, non-structural clutter, even if local analysis detects none; detections are evidence, not a gate.");
+                sb.AppendLine("Examples: loose bags/backpacks, bottles, packaging, cloths, tape, debris, tools, temporary containers, and unrelated counter/floor objects.");
+                sb.AppendLine("Preserve furniture, hardware, installed accessories, electrical/plumbing fixtures, supports, permanent decor, and anything uncertain. Never guess hidden structure; if removal needs uncertain reconstruction, preserve the occluded area.");
+                break;
+            case SceneCleanupMode.StrongTemporaryCleanup:
+                sb.AppendLine("SCENE CLEANUP - REQUIRED (StrongTemporaryCleanup)");
+                sb.AppendLine("Carefully inspect the entire photograph and actively remove all clearly temporary, loose, non-structural clutter from floors, countertops, and surrounding surfaces, even when local analysis detected nothing.");
+                sb.AppendLine("Local detector findings are supporting evidence only. Typical clutter includes loose bags, backpacks, bottles, packaging, cloths, tape, construction debris, loose tools, temporary containers, and unrelated loose objects.");
+                sb.AppendLine("The same permanent-structure safety boundary applies: preserve furniture, hardware, installed accessories, electrical/plumbing fixtures, structural supports, permanent decoration, and anything uncertain. Never guess hidden structure; preserve ambiguous or occluded content.");
+                break;
+            default:
+                sb.AppendLine("SCENE CLEANUP: Disabled. Do not remove loose objects, clutter, people, or background items under the scene-cleanup policy.");
+                break;
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("PERSON REMOVAL POLICY (SEPARATE FROM GENERAL CLUTTER CLEANUP):");
+        if (personMode == PersonRemovalMode.SafeWhenClearlyTemporary)
+        {
+            sb.AppendLine("Remove a person only when clearly incidental to the furniture photograph, fully separate from the furniture, and the background can be restored without guessing or altering permanent structure.");
+            sb.AppendLine("If the person touches or occludes furniture, blocks uncertain structure, or safe background reconstruction is not evident, preserve the person and the obscured area. Do not invent furniture or architecture.");
+        }
+        else
+        {
+            sb.AppendLine("Person removal is disabled. Preserve all people and person reflections; general temporary-clutter cleanup does not authorize removing a person.");
+        }
+
+        sb.AppendLine();
     }
 
     private static List<ComponentCardinalityConstraint> DeriveCardinalityFromAnalysis(FurnitureAnalysis analysis)

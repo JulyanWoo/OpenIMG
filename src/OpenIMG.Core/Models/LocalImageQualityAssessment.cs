@@ -49,7 +49,7 @@ public record LocalImageQualityAssessment
                 ColorRecovery = ColorCastDetected ? RestorationIntensity.Light : RestorationIntensity.None,
                 ExposureRecovery = ExposureIssue is not "None" ? RestorationIntensity.Light : RestorationIntensity.None,
                 PerspectiveCorrection = "None",
-                SceneCleanup = SceneCleanupMode.Disabled
+                SceneCleanup = cleanupMode
             };
         }
 
@@ -64,7 +64,7 @@ public record LocalImageQualityAssessment
                 ColorRecovery = ColorCastDetected ? RestorationIntensity.Moderate : RestorationIntensity.Light,
                 ExposureRecovery = ExposureIssue is not "None" ? RestorationIntensity.Moderate : RestorationIntensity.None,
                 PerspectiveCorrection = hasPerspectiveTilt ? "SafeMild" : "None",
-                SceneCleanup = safeTemporaryClutterPresent ? cleanupMode : SceneCleanupMode.Disabled
+                SceneCleanup = cleanupMode
             };
         }
 

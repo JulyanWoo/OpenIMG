@@ -15,4 +15,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(OpenIMGEngineeringBuild)' != 'true'">
+    <Compile Remove="Calibration\**\*.cs" />
+    <Compile Remove="Abstractions\AI\GeminiCompatibilityReport.cs;Abstractions\AI\IGeminiWebClient.cs;Abstractions\AI\IImageAiProvider.cs;Abstractions\AI\IImageAnalysisProvider.cs;Abstractions\AI\IImageValidationProvider.cs;Parsing\GeminiValidationParser.cs" />
+  </ItemGroup>
+
 </Project>

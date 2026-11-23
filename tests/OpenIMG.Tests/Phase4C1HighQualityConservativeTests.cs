@@ -14,6 +14,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4C1HighQualityConservativeTests
 {
     private static string FindRepoRoot()

@@ -16,9 +16,11 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4F4CalibrationTests
 {
     private readonly ITestOutputHelper _output;
+    private readonly string _artifactOutputRoot = TestArtifactWorkspace.Create("phase4f4");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public Phase4F4CalibrationTests(ITestOutputHelper output)
@@ -37,7 +39,7 @@ public class Phase4F4CalibrationTests
             if (parent == null) break;
             current = parent.FullName;
         }
-        return @"d:\IdeaProjects\PERSONAL\OpenIMG";
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     [Fact]
@@ -71,7 +73,7 @@ public class Phase4F4CalibrationTests
             var contract = JsonSerializer.Deserialize<LocalFurnitureContract>(localAnalysisJson, JsonOptions)!;
             var analysis = adapter.Adapt(contract);
 
-            var diagDir = Path.Combine(repoRoot, "calibration", "phase4f4", "diagnostics", calId);
+            var diagDir = Path.Combine(_artifactOutputRoot, "diagnostics", calId);
             var report = await validator.ValidateAsync(sourcePath, candidatePath, analysis, diagDir, calId);
             var decision = decisionEngine.EvaluateLocalReport(report, out var evidences, out var explanation);
             results[calId] = (report, decision, explanation);
@@ -167,7 +169,7 @@ public class Phase4F4CalibrationTests
     {
         var repoRoot = FindRepoRoot();
         var cal10Dir = Path.Combine(repoRoot, "calibration", "phase4f3", "CAL10");
-        var outputDir = Path.Combine(repoRoot, "calibration", "phase4f4");
+        var outputDir = _artifactOutputRoot;
         Directory.CreateDirectory(outputDir);
 
         var srcRefPath = Path.Combine(cal10Dir, "source_reference.json");
@@ -441,7 +443,7 @@ public class Phase4F4CalibrationTests
         using var candCrop3 = new Mat(candResized, cropRect3);
         using var sideCrop3 = new Mat();
         Cv2.HConcat(new[] { origCrop3, candCrop3 }, sideCrop3);
-        sideCrop3.SaveImage(Path.Combine(repoRoot, "calibration", "phase4f4", "cal10_crop_add3.png"));
+        sideCrop3.SaveImage(Path.Combine(_artifactOutputRoot, "cal10_crop_add3.png"));
     }
 
     [Fact]
@@ -513,7 +515,7 @@ public class Phase4F4CalibrationTests
             sb.AppendLine($"  Delta: dL={dL:F1}, da={da:F1}, db(warm/cool)={db:F1}, dChroma={dChroma:F1}, DeltaE={dE:F1}");
         }
 
-        var outTxt = Path.Combine(repoRoot, "calibration", "phase4f4", "cal06_color_audit.txt");
+        var outTxt = Path.Combine(_artifactOutputRoot, "cal06_color_audit.txt");
         await File.WriteAllTextAsync(outTxt, sb.ToString());
     }
 
@@ -521,7 +523,7 @@ public class Phase4F4CalibrationTests
     public async Task Part5_Audit_CleanupTargets_CAL05_And_CAL10()
     {
         var repoRoot = FindRepoRoot();
-        var outputDir = Path.Combine(repoRoot, "calibration", "phase4f4");
+        var outputDir = _artifactOutputRoot;
         Directory.CreateDirectory(outputDir);
 
         var cases = new[] { "CAL05", "CAL10" };

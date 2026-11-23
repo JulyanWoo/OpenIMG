@@ -6,6 +6,7 @@ using OpenIMG.Infrastructure.ImageProcessing;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Integration)]
 public class PerceptualQualityAndArtifactTests
 {
     [Fact]

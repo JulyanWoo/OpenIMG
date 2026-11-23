@@ -24,4 +24,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(OpenIMGEngineeringBuild)' != 'true'">
+    <Compile Remove="Analysis\Phase4BOverlayGenerator.cs" />
+  </ItemGroup>
+
 </Project>

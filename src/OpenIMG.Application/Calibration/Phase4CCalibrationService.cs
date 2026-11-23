@@ -60,12 +60,13 @@ public static class Phase4CCalibrationService
         IAnalysisComparator comparator,
         OpenImgOptions options,
         ILocalPromptCompactor? compactor = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? artifactOutputRoot = null)
     {
         var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");
         var manifestItems = await Phase3CalibrationService.LoadManifestAsync(manifestPath, cancellationToken);
 
-        var phase4cRoot = Path.Combine(repoRoot, "calibration", "phase4c");
+        var phase4cRoot = artifactOutputRoot ?? Path.Combine(repoRoot, "calibration", "phase4c");
         Directory.CreateDirectory(phase4cRoot);
 
         var results = new List<Phase4CCalibrationItemResult>();

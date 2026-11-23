@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.DatabaseInspection)]
 public class DatabaseInspectionTests
 {
     private readonly ITestOutputHelper _output;

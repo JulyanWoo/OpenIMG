@@ -9,6 +9,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4F1ContractAuthorityTests
 {
     [Fact]
@@ -361,9 +362,9 @@ public class Phase4F1ContractAuthorityTests
         var conservativePrompt = PromptCompiler.BuildRestorationPrompt(analysis, 1, options: new OpenImgOptions { RestorationProfile = "Conservative" });
         var strongPrompt = PromptCompiler.BuildRestorationPrompt(analysis, 1, options: new OpenImgOptions { RestorationProfile = "HighQualityConservative" });
 
-        Assert.Contains("The source photograph is the highest-authority visual reference", conservativePrompt);
-        Assert.Contains("The source photograph is the highest-authority visual reference", strongPrompt);
-        Assert.Contains("If a structured constraint conflicts with clearly visible source evidence, preserve the source photograph", strongPrompt);
+        Assert.Contains("The source photograph is the highest-authority reference for permanent furniture, hardware, fixtures, and architecture", conservativePrompt);
+        Assert.Contains("The source photograph is the highest-authority reference for permanent furniture, hardware, fixtures, and architecture", strongPrompt);
+        Assert.Contains("If a structured constraint conflicts with clearly visible permanent physical evidence, preserve the source-supported structure", strongPrompt);
     }
 
     [Fact]
@@ -525,8 +526,8 @@ public class Phase4F1ContractAuthorityTests
                 SceneCleanupMode = SceneCleanupMode.SafeTemporaryOnly
             });
 
-        Assert.Contains("CONSERVATIVE VISUAL SCENE CLEANUP CHECK", prompt);
-        Assert.Contains("Uncertainty means preserve", prompt);
+        Assert.Contains("SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)", prompt);
+        Assert.Contains("If uncertain, preserve it", prompt);
     }
 
     [Fact]

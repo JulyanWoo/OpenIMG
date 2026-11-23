@@ -7,6 +7,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4C1CompactionTests
 {
     private readonly LocalPromptCompactor _compactor = new();
@@ -242,7 +243,7 @@ public class Phase4C1CompactionTests
         var ex = Assert.Throws<InvalidOperationException>(() => PromptCompiler.BuildRestorationPrompt(
             adapted,
             attemptNumber: 1,
-            options: new OpenImgOptions { RestorationProfile = "HighQualityConservative" }));
+            options: new OpenImgOptions { RestorationProfile = "HighQualityConservative", RestorationPromptMaxCharacters = 14000 }));
         Assert.Contains("PromptComplexityExceeded", ex.Message);
 
         // With compaction: prompt compiles safely within budget

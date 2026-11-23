@@ -21,7 +21,8 @@ public sealed class Phase4G1MultiviewService
     private readonly IRemoteValidationPolicy _remotePolicy;
     private readonly ILocalAnalysisEngine _localAnalysis;
     private readonly ILocalToFurnitureAnalysisAdapter _adapter;
-    private readonly IImageAiProvider _aiProvider;
+    private readonly IImageGenerationProvider _generationProvider;
+    private readonly IImageValidationProvider _validationProvider;
     private readonly ILocalPromptCompactor _compactor;
     private readonly OpenImgOptions _options;
 
@@ -31,7 +32,8 @@ public sealed class Phase4G1MultiviewService
         IRemoteValidationPolicy remotePolicy,
         ILocalAnalysisEngine localAnalysis,
         ILocalToFurnitureAnalysisAdapter adapter,
-        IImageAiProvider aiProvider,
+        IImageGenerationProvider generationProvider,
+        IImageValidationProvider validationProvider,
         ILocalPromptCompactor compactor,
         OpenImgOptions options)
     {
@@ -40,7 +42,8 @@ public sealed class Phase4G1MultiviewService
         _remotePolicy = remotePolicy;
         _localAnalysis = localAnalysis;
         _adapter = adapter;
-        _aiProvider = aiProvider;
+        _generationProvider = generationProvider;
+        _validationProvider = validationProvider;
         _compactor = compactor;
         _options = options;
     }
@@ -113,7 +116,7 @@ public sealed class Phase4G1MultiviewService
             };
             var paths = new[] { primary.SourcePath }.Concat(selection.References.Select(x => sourceById[x.ImageId].SourcePath)).ToArray();
             var started = DateTimeOffset.UtcNow;
-            var downloaded = await _aiProvider.GenerateRestorationMultiViewScopedAsync(paths, prompt, Path.Combine(root, "temp"), operation, cancellationToken);
+            var downloaded = await _generationProvider.GenerateRestorationMultiViewScopedAsync(paths, prompt, Path.Combine(root, "temp"), operation, cancellationToken);
             var ended = DateTimeOffset.UtcNow;
             var candidatePath = Path.Combine(caseRoot, "generated_candidate.png");
             File.Copy(downloaded, candidatePath, overwrite: false);
@@ -135,7 +138,7 @@ public sealed class Phase4G1MultiviewService
             if (route.Requirement == RemoteValidationRequirement.Required)
             {
                 barrier4Called = true;
-                comparative = await _aiProvider.ValidateRestorationAsync(primary.SourcePath, candidatePath,
+                comparative = await _validationProvider.ValidateRestorationAsync(primary.SourcePath, candidatePath,
                     PromptCompiler.BuildComparativeValidationPrompt(_options.ValidationPromptVersion), cancellationToken);
                 await WriteJsonAsync(Path.Combine(caseRoot, "comparative_validation.json"), comparative, cancellationToken);
                 finalDecision = _decisionEngine.CombineDecisions(barrier3, comparative, out _, evidence, allowSemanticResolution: true);

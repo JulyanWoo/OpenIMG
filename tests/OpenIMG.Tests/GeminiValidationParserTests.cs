@@ -3,6 +3,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class GeminiValidationParserTests
 {
     [Fact]

@@ -25,6 +25,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4CLocalFirstActivationTests
 {
     private readonly ITestOutputHelper _output;
@@ -56,7 +57,7 @@ public class Phase4CLocalFirstActivationTests
             current = parent.FullName;
         }
 
-        return Directory.GetCurrentDirectory();
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     [Fact]
@@ -368,13 +369,15 @@ public class Phase4CLocalFirstActivationTests
         var comparator = new AnalysisComparator();
 
         _output.WriteLine("Starting Phase 4C Controlled Local-First Calibration on CAL01–CAL10...");
+        var isolatedArtifactsRoot = Path.Combine(TestArtifactWorkspace.Create("phase4c-local-first"), "phase4c");
         var results = await Phase4CCalibrationService.ExecutePhase4CCalibrationAsync(
             repoRoot,
             localEngine,
             adapter,
             validator,
             comparator,
-            options);
+            options,
+            artifactOutputRoot: isolatedArtifactsRoot);
 
         Assert.NotNull(results);
         Assert.Equal(10, results.Count);
@@ -399,13 +402,13 @@ public class Phase4CLocalFirstActivationTests
         Assert.True(totalCalls >= 25); // each safety fallback may add one structured analysis before restoration
 
         // Verify report file was created
-        var reportPath = Path.Combine(repoRoot, "calibration", "phase4c", "local_first_activation_report.md");
+        var reportPath = Path.Combine(isolatedArtifactsRoot, "local_first_activation_report.md");
         Assert.True(File.Exists(reportPath), "Report file was not generated.");
 
         // Verify per-item files exist for all 10
         foreach (var r in results)
         {
-            var itemDir = Path.Combine(repoRoot, "calibration", "phase4c", r.Item.CalibrationId);
+            var itemDir = Path.Combine(isolatedArtifactsRoot, r.Item.CalibrationId);
             Assert.True(File.Exists(Path.Combine(itemDir, "analysis_source.json")));
             Assert.True(File.Exists(Path.Combine(itemDir, "fallback_reasons.json")));
             Assert.True(File.Exists(Path.Combine(itemDir, "local_furniture_contract.json")));
@@ -455,7 +458,7 @@ public class Phase4CLocalFirstActivationTests
         Assert.Equal(3, reports.Count);
 
         var masterContent = Phase4C1LiveCalibrationService.BuildMasterReport(reports);
-        var masterReportPath = Path.Combine(phase4cLiveDir, "live_ab_verification_report.md");
+        var masterReportPath = Path.Combine(TestArtifactWorkspace.Create("phase4c-master-report"), "live_ab_verification_report.md");
         File.WriteAllText(masterReportPath, masterContent);
 
         Assert.True(File.Exists(masterReportPath));

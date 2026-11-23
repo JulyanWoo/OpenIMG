@@ -4,6 +4,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class WebView2OwnershipTests
 {
     private const string ExpectedProfile = @"C:\Users\TestUser\AppData\Local\OpenIMG\WebView2Profile";

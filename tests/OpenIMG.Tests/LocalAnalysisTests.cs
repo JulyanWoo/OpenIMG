@@ -11,6 +11,7 @@ using OpenIMG.Infrastructure.Analysis;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Integration)]
 public class LocalAnalysisTests
 {
     [Fact]

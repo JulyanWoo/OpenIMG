@@ -5,6 +5,7 @@ using OpenIMG.Core.Models;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public sealed class ValidationDecisionSafetyTests
 {
     [Fact]

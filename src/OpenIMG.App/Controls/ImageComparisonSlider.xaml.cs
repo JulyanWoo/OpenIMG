@@ -7,6 +7,43 @@ namespace OpenIMG.App.Controls;
 
 public partial class ImageComparisonSlider : UserControl
 {
+    private bool _panToolEnabled;
+
+    private void OnPanToolClicked(object sender, RoutedEventArgs e)
+    {
+        _panToolEnabled = !_panToolEnabled;
+        if (_panToolEnabled) PanToolButton.Background = (Brush)FindResource("AccentBrush");
+        else PanToolButton.ClearValue(Control.BackgroundProperty);
+        Cursor = _panToolEnabled ? Cursors.Hand : Cursors.Arrow;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(PanToolButton, _panToolEnabled ? "Activo" : "Inactivo");
+    }
+
+    private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_panToolEnabled || _zoom <= 1.0 || ViewerToolbar.IsMouseOver) return;
+        _isPanning = true;
+        _lastPanPosition = e.GetPosition(this);
+        Mouse.Capture(this);
+        Cursor = Cursors.SizeAll;
+        e.Handled = true;
+    }
+
+    private void OnPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isPanning || !_panToolEnabled) return;
+        _isPanning = false;
+        Mouse.Capture(null);
+        Cursor = Cursors.Hand;
+        e.Handled = true;
+    }
+
+    private void OnExpandClicked(object sender, RoutedEventArgs e)
+    {
+        var window = Window.GetWindow(this);
+        if (window is null) return;
+        if (window.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(window);
+        else SystemCommands.MaximizeWindow(window);
+    }
     private bool _isDragging;
     private bool _isPanning;
     private double _splitPosition = 0.5; // 0.0 to 1.0
@@ -15,11 +52,19 @@ public partial class ImageComparisonSlider : UserControl
 
     public static readonly DependencyProperty OriginalImageSourceProperty =
         DependencyProperty.Register(nameof(OriginalImageSource), typeof(ImageSource), typeof(ImageComparisonSlider),
-            new PropertyMetadata(null));
+            new PropertyMetadata(null, OnImageSourceChanged));
 
     public static readonly DependencyProperty RestoredImageSourceProperty =
         DependencyProperty.Register(nameof(RestoredImageSource), typeof(ImageSource), typeof(ImageComparisonSlider),
-            new PropertyMetadata(null));
+            new PropertyMetadata(null, OnImageSourceChanged));
+
+    public static readonly DependencyProperty OriginalStatusTextProperty =
+        DependencyProperty.Register(nameof(OriginalStatusText), typeof(string), typeof(ImageComparisonSlider),
+            new PropertyMetadata("ORIGINAL"));
+
+    public static readonly DependencyProperty RestoredStatusTextProperty =
+        DependencyProperty.Register(nameof(RestoredStatusText), typeof(string), typeof(ImageComparisonSlider),
+            new PropertyMetadata("GPT RESULT"));
 
     public ImageSource? OriginalImageSource
     {
@@ -33,15 +78,62 @@ public partial class ImageComparisonSlider : UserControl
         set => SetValue(RestoredImageSourceProperty, value);
     }
 
+    public string OriginalStatusText
+    {
+        get => (string)GetValue(OriginalStatusTextProperty);
+        set => SetValue(OriginalStatusTextProperty, value);
+    }
+
+    public string RestoredStatusText
+    {
+        get => (string)GetValue(RestoredStatusTextProperty);
+        set => SetValue(RestoredStatusTextProperty, value);
+    }
+
     public ImageComparisonSlider()
     {
         InitializeComponent();
         Loaded += (s, e) => UpdateSplitter();
     }
 
+    private static void OnImageSourceChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs e)
+    {
+        if (dependencyObject is ImageComparisonSlider viewer)
+        {
+            viewer.UpdateImageCanvasBounds();
+            viewer.UpdateSplitter();
+        }
+    }
+
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateImageCanvasBounds();
         UpdateSplitter();
+    }
+
+    private void UpdateImageCanvasBounds()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0 || OriginalImageSource == null)
+            return;
+
+        var sourceWidth = OriginalImageSource.Width;
+        var sourceHeight = OriginalImageSource.Height;
+        if (sourceWidth <= 0 || sourceHeight <= 0)
+            return;
+
+        var sourceAspectRatio = sourceWidth / sourceHeight;
+        var viewportAspectRatio = ActualWidth / ActualHeight;
+        var canvasWidth = sourceAspectRatio > viewportAspectRatio
+            ? ActualWidth
+            : ActualHeight * sourceAspectRatio;
+        var canvasHeight = sourceAspectRatio > viewportAspectRatio
+            ? ActualWidth / sourceAspectRatio
+            : ActualHeight;
+
+        BeforeImage.Width = canvasWidth;
+        BeforeImage.Height = canvasHeight;
+        AfterImage.Width = canvasWidth;
+        AfterImage.Height = canvasHeight;
     }
 
     private void OnThumbMouseDown(object sender, MouseButtonEventArgs e)
@@ -89,18 +181,7 @@ public partial class ImageComparisonSlider : UserControl
     private void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         var factor = e.Delta > 0 ? 1.15 : 1.0 / 1.15;
-        _zoom = Math.Clamp(_zoom * factor, 1.0, 8.0);
-
-        if (_zoom <= 1.001)
-        {
-            _zoom = 1.0;
-            BeforeTranslate.X = 0;
-            BeforeTranslate.Y = 0;
-            AfterTranslate.X = 0;
-            AfterTranslate.Y = 0;
-        }
-
-        ApplyZoom();
+        SetZoom(_zoom * factor);
         e.Handled = true;
     }
 
@@ -129,7 +210,7 @@ public partial class ImageComparisonSlider : UserControl
 
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isPanning || e.RightButton != MouseButtonState.Pressed)
+        if (!_isPanning || (e.RightButton != MouseButtonState.Pressed && (!_panToolEnabled || e.LeftButton != MouseButtonState.Pressed)))
             return;
 
         var current = e.GetPosition(this);
@@ -148,13 +229,39 @@ public partial class ImageComparisonSlider : UserControl
         if (e.ChangedButton != MouseButton.Left)
             return;
 
+        FitToView();
+        e.Handled = true;
+    }
+
+    private void OnZoomInClicked(object sender, RoutedEventArgs e) => SetZoom(_zoom * 1.2);
+
+    private void OnZoomOutClicked(object sender, RoutedEventArgs e) => SetZoom(_zoom / 1.2);
+
+    private void OnFitClicked(object sender, RoutedEventArgs e) => FitToView();
+
+    private void FitToView()
+    {
         _zoom = 1.0;
         BeforeTranslate.X = 0;
         BeforeTranslate.Y = 0;
         AfterTranslate.X = 0;
         AfterTranslate.Y = 0;
         ApplyZoom();
-        e.Handled = true;
+    }
+
+    private void SetZoom(double zoom)
+    {
+        _zoom = Math.Clamp(zoom, 1.0, 8.0);
+        if (_zoom <= 1.001)
+        {
+            _zoom = 1.0;
+            BeforeTranslate.X = 0;
+            BeforeTranslate.Y = 0;
+            AfterTranslate.X = 0;
+            AfterTranslate.Y = 0;
+        }
+
+        ApplyZoom();
     }
 
     private void ApplyZoom()
@@ -163,6 +270,6 @@ public partial class ImageComparisonSlider : UserControl
         BeforeScale.ScaleY = _zoom;
         AfterScale.ScaleX = _zoom;
         AfterScale.ScaleY = _zoom;
-        ZoomHint.Text = $"{_zoom:P0} · Wheel zoom · Right-drag pan · Double-click reset";
+        ZoomHint.Text = $"{_zoom:P0}";
     }
 }

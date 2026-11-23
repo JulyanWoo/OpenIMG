@@ -6,6 +6,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public class RemoteValidationPolicyTests
 {
     private readonly OpenImgOptions _options = new()

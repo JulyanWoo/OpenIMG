@@ -9,6 +9,7 @@ public class OpenImgDbContext : DbContext
     public DbSet<ImageAsset> ImageAssets => Set<ImageAsset>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
     public DbSet<RestorationAttempt> RestorationAttempts => Set<RestorationAttempt>();
+    public DbSet<ProviderUsageRecord> ProviderUsageRecords => Set<ProviderUsageRecord>();
 
     public OpenImgDbContext(DbContextOptions<OpenImgDbContext> options)
         : base(options)
@@ -61,6 +62,15 @@ public class OpenImgDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.PromptVersion).HasMaxLength(50);
             entity.Property(e => e.GeneratedSha256).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<ProviderUsageRecord>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Provider).IsRequired().HasMaxLength(32);
+            entity.Property(e => e.OperationId).IsRequired().HasMaxLength(160);
+            entity.HasIndex(e => new { e.Provider, e.OperationId }).IsUnique();
+            entity.HasIndex(e => new { e.Provider, e.StartedAt });
         });
     }
 }

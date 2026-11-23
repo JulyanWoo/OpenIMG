@@ -4,5 +4,5 @@ public enum SceneCleanupMode
 {
     Disabled,
     SafeTemporaryOnly,
-    Aggressive
+    StrongTemporaryCleanup
 }

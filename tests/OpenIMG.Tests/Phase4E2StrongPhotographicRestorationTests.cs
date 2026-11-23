@@ -14,6 +14,7 @@ using Xunit;
 namespace OpenIMG.Tests;
 
 [Collection("Phase4Integration")]
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4E2StrongPhotographicRestorationTests
 {
     [Fact]
@@ -133,9 +134,9 @@ public class Phase4E2StrongPhotographicRestorationTests
 
         var prompt = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
 
-        Assert.Contains("SAFE TEMPORARY SCENE CLUTTER CLEANUP DIRECTIVE", prompt);
+        Assert.Contains("SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)", prompt);
         Assert.Contains("plastic grocery bag on countertop", prompt);
-        Assert.Contains("loose bags, stools, tools, packaging, rags, bottles, or miscellaneous countertop objects", prompt);
+        Assert.Contains("High-confidence removable-object candidates identified", prompt);
     }
 
     [Fact]
@@ -167,9 +168,41 @@ public class Phase4E2StrongPhotographicRestorationTests
 
         var prompt = PromptCompiler.BuildRestorationPrompt(analysis, options: options);
 
-        // When no safe removable objects exist, cleanup directive must NOT be injected
-        Assert.DoesNotContain("SAFE TEMPORARY SCENE CLUTTER CLEANUP DIRECTIVE", prompt);
+        // Local analysis candidates are supporting evidence, never the cleanup switch.
+        Assert.Contains("SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)", prompt);
+        Assert.DoesNotContain("High-confidence removable-object candidates identified", prompt);
         Assert.DoesNotContain("box_candidate", prompt);
+    }
+
+    [Fact]
+    public void SafeTemporaryCleanup_IsRequiredEvenWhenLocalAnalysisHasNoTargets()
+    {
+        var prompt = PromptCompiler.BuildRestorationPrompt(
+            new FurnitureAnalysis(),
+            options: new OpenImgOptions
+            {
+                PhotographicEnhancementProfile = PhotographicEnhancementProfile.Strong,
+                SceneCleanupMode = SceneCleanupMode.SafeTemporaryOnly
+            });
+
+        Assert.Contains("SCENE CLEANUP - REQUIRED", prompt);
+        Assert.Contains("This cleanup is required even when local analysis detects no removable objects.", prompt);
+        Assert.DoesNotContain("You may remove it only", prompt);
+    }
+
+    [Fact]
+    public void DisabledSceneCleanup_DoesNotAskForObjectRemoval()
+    {
+        var prompt = PromptCompiler.BuildRestorationPrompt(
+            new FurnitureAnalysis(),
+            options: new OpenImgOptions
+            {
+                PhotographicEnhancementProfile = PhotographicEnhancementProfile.Strong,
+                SceneCleanupMode = SceneCleanupMode.Disabled
+            });
+
+        Assert.Contains("SCENE CLEANUP: Disabled", prompt);
+        Assert.DoesNotContain("SCENE CLEANUP - REQUIRED", prompt);
     }
 
     [Fact]

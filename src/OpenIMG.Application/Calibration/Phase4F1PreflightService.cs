@@ -43,9 +43,10 @@ public sealed class Phase4F1PreflightService
     public async Task<Phase4F1PreflightResult> ExecutePreflightAsync(
         string repoRoot,
         IReadOnlyCollection<string>? calibrationIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? artifactOutputDirectory = null)
     {
-        var preflightDir = Path.Combine(repoRoot, "calibration", "phase4f1", "preflight");
+        var preflightDir = artifactOutputDirectory ?? Path.Combine(repoRoot, "calibration", "phase4f1", "preflight");
         Directory.CreateDirectory(preflightDir);
 
         var manifestPath = Path.Combine(repoRoot, "calibration", "phase3", "calibration_manifest.json");

@@ -8,6 +8,7 @@ using OpenIMG.Application.Analysis;
 using OpenIMG.Application.Configuration;
 using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
+using OpenIMG.Infrastructure.ImageProcessing;
 
 namespace OpenIMG.Infrastructure.Analysis;
 
@@ -18,10 +19,37 @@ public class LocalAnalysisEngine : ILocalAnalysisEngine
     private readonly IColorRegionAnalyzer _colorAnalyzer;
     private readonly IHardwareCandidateDetector _hardwareDetector;
     private readonly ILocalContractBuilder _contractBuilder;
-    private readonly IProtectedAbsenceDetector? _absenceDetector;
-    private readonly IPersistentSceneDetailDetector? _sceneDetailDetector;
+    private readonly IProtectedAbsenceDetector _absenceDetector;
+    private readonly IPersistentSceneDetailDetector _sceneDetailDetector;
+    private readonly ISceneColorAnalyzer _sceneColorAnalyzer;
+    private readonly ILocalContractConflictDetector _conflictDetector;
     private readonly OpenImgOptions _options;
     private readonly ILogger<LocalAnalysisEngine> _logger;
+
+    // Compatibility constructor for calibration tests and small offline tools.
+    // The desktop composition root uses the fully injected constructor below.
+    public LocalAnalysisEngine(
+        ILocalObjectDetector objectDetector,
+        IStructuralRegionDetector structuralDetector,
+        IColorRegionAnalyzer colorAnalyzer,
+        IHardwareCandidateDetector hardwareDetector,
+        ILocalContractBuilder contractBuilder,
+        IOptions<OpenImgOptions> options,
+        ILogger<LocalAnalysisEngine> logger)
+        : this(
+            objectDetector,
+            structuralDetector,
+            colorAnalyzer,
+            hardwareDetector,
+            contractBuilder,
+            options,
+            logger,
+            new OpenCvProtectedAbsenceDetector(),
+            new OpenCvPersistentSceneDetailDetector(),
+            new OpenCvSceneColorAnalyzer(),
+            new LocalContractConflictDetector())
+    {
+    }
 
     public LocalAnalysisEngine(
         ILocalObjectDetector objectDetector,
@@ -30,7 +58,36 @@ public class LocalAnalysisEngine : ILocalAnalysisEngine
         IHardwareCandidateDetector hardwareDetector,
         ILocalContractBuilder contractBuilder,
         IOptions<OpenImgOptions> options,
-        ILogger<LocalAnalysisEngine> logger, IProtectedAbsenceDetector? absenceDetector = null, IPersistentSceneDetailDetector? sceneDetailDetector = null)
+        ILogger<LocalAnalysisEngine> logger,
+        IProtectedAbsenceDetector absenceDetector,
+        IPersistentSceneDetailDetector sceneDetailDetector)
+        : this(
+            objectDetector,
+            structuralDetector,
+            colorAnalyzer,
+            hardwareDetector,
+            contractBuilder,
+            options,
+            logger,
+            absenceDetector,
+            sceneDetailDetector,
+            new OpenCvSceneColorAnalyzer(),
+            new LocalContractConflictDetector())
+    {
+    }
+
+    public LocalAnalysisEngine(
+        ILocalObjectDetector objectDetector,
+        IStructuralRegionDetector structuralDetector,
+        IColorRegionAnalyzer colorAnalyzer,
+        IHardwareCandidateDetector hardwareDetector,
+        ILocalContractBuilder contractBuilder,
+        IOptions<OpenImgOptions> options,
+        ILogger<LocalAnalysisEngine> logger,
+        IProtectedAbsenceDetector absenceDetector,
+        IPersistentSceneDetailDetector sceneDetailDetector,
+        ISceneColorAnalyzer sceneColorAnalyzer,
+        ILocalContractConflictDetector conflictDetector)
     {
         _objectDetector = objectDetector;
         _structuralDetector = structuralDetector;
@@ -39,7 +96,10 @@ public class LocalAnalysisEngine : ILocalAnalysisEngine
         _contractBuilder = contractBuilder;
         _options = options.Value;
         _logger = logger;
-        _absenceDetector = absenceDetector; _sceneDetailDetector = sceneDetailDetector;
+        _absenceDetector = absenceDetector;
+        _sceneDetailDetector = sceneDetailDetector;
+        _sceneColorAnalyzer = sceneColorAnalyzer;
+        _conflictDetector = conflictDetector;
     }
 
     public async Task<LocalFurnitureContract> AnalyzeAsync(string imagePath, CancellationToken cancellationToken = default)
@@ -175,9 +235,9 @@ public class LocalAnalysisEngine : ILocalAnalysisEngine
                 "Local analysis completed for {FileName} in {DurationMs:F0}ms with confidence {Confidence:F2} (Status={Status})",
                 fileName, sw.Elapsed.TotalMilliseconds, contract.LocalConfidence, status);
 
-            var absence = _absenceDetector?.Detect(imagePath, contract, string.Empty) ?? [];
-            var details = _sceneDetailDetector?.Detect(imagePath, contract, string.Empty) ?? [];
-            var sceneColors = new OpenCvSceneColorAnalyzer().ExtractSceneColorReferences(workingImage, preliminaryBounds);
+            var absence = _absenceDetector.Detect(imagePath, contract, string.Empty);
+            var details = _sceneDetailDetector.Detect(imagePath, contract, string.Empty);
+            var sceneColors = _sceneColorAnalyzer.ExtractSceneColorReferences(workingImage, preliminaryBounds);
             var finalContract = contract with
             {
                 ProtectedAbsenceRegions = absence.ToList(),
@@ -185,7 +245,7 @@ public class LocalAnalysisEngine : ILocalAnalysisEngine
                 SceneColorReferences = sceneColors
             };
 
-            var conflictReport = new LocalContractConflictDetector().DetectAndResolveConflicts(finalContract);
+            var conflictReport = _conflictDetector.DetectAndResolveConflicts(finalContract);
             return finalContract with
             {
                 AuthorityPolicyVersion = LocalContractConflictDetector.CurrentAuthorityPolicyVersion,

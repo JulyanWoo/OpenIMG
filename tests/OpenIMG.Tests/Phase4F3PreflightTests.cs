@@ -15,6 +15,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4F3PreflightTests
 {
     private readonly ITestOutputHelper _output;
@@ -35,7 +36,7 @@ public class Phase4F3PreflightTests
             if (parent == null) break;
             current = parent.FullName;
         }
-        return @"d:\IdeaProjects\PERSONAL\OpenIMG";
+        return TestArtifactWorkspace.FindRepoRoot();
     }
 
     [Fact]
@@ -49,7 +50,8 @@ public class Phase4F3PreflightTests
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<Phase4F3PreflightService>.Instance;
 
         var service = new Phase4F3PreflightService(validator, adapter, decisionEngine, options, logger);
-        var result = await service.ExecutePreflightAsync(repoRoot);
+        var preflightDir = Path.Combine(TestArtifactWorkspace.Create("phase4f3-preflight"), "preflight");
+        var result = await service.ExecutePreflightAsync(repoRoot, artifactOutputDirectory: preflightDir);
 
         foreach (var item in result.Items.Values)
         {
@@ -138,7 +140,8 @@ public class Phase4F3PreflightTests
             PhotographicEnhancementProfile = PhotographicEnhancementProfile.Strong
         };
         var validator = new OpenCvImageValidator(options);
-        var report = await validator.ValidateAsync(sourcePath, candidatePath, analysis, "", calId);
+        var diagnosticsRoot = TestArtifactWorkspace.Create("phase4f3-cal01-diagnostic");
+        var report = await validator.ValidateAsync(sourcePath, candidatePath, analysis, diagnosticsRoot, calId);
 
         _output.WriteLine($"CAL01 RegModel: {report.RegistrationModel}, Conf: {report.RegistrationConfidence:F3}");
         _output.WriteLine($"LargestCluster: {report.LargestUnexpectedEdgeClusterPixels}, Clusters: {report.UnexpectedEdgeClusterCount}");
@@ -155,8 +158,8 @@ public class Phase4F3PreflightTests
         _output.WriteLine($"CAL01 Warnings: {string.Join("; ", exp.SupportingWarnings)}");
 
         // Now inspect the unexpected edge map from diagnostics
-        var unexpPath = Path.Combine(repoRoot, "calibration", "phase4f3", "preflight", "diagnostics", "CAL01", "CAL01__unexpected_edges.png");
-        var origEdgesPath = Path.Combine(repoRoot, "calibration", "phase4f3", "preflight", "diagnostics", "CAL01", "CAL01__edges_orig.png");
+        var unexpPath = Path.Combine(diagnosticsRoot, "CAL01__unexpected_edges.png");
+        var origEdgesPath = Path.Combine(diagnosticsRoot, "CAL01__edges_orig.png");
         if (File.Exists(unexpPath) && File.Exists(origEdgesPath))
         {
             using var unexp = Cv2.ImRead(unexpPath, ImreadModes.Grayscale);
@@ -181,7 +184,7 @@ public class Phase4F3PreflightTests
                     using var origRoi = new Mat(origEdges, rect);
                     int origC = Cv2.CountNonZero(origRoi);
 
-                    var medEdgesPath = Path.Combine(repoRoot, "calibration", "phase4f3", "preflight", "diagnostics", "CAL01", "CAL01__edges_rest.png");
+                    var medEdgesPath = Path.Combine(diagnosticsRoot, "CAL01__edges_rest.png");
                     // Check orig fine edges
                     using var origGrayMat = Cv2.ImRead(sourcePath, ImreadModes.Grayscale);
                     using var origResized = new Mat();

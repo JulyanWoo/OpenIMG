@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.LegacyLiveGemini)]
 public class LiveAttemptsCalibrationEvaluationTests
 {
     private readonly ITestOutputHelper _output;

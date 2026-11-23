@@ -1,7 +1,8 @@
-using OpenIMG.Application.Calibration;
+using OpenIMG.Application.Policies;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Unit)]
 public sealed class ReferenceScopePolicyTests
 {
     [Fact]

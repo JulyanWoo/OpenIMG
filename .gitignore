@@ -2,6 +2,7 @@
 [Bb]in/
 [Oo]bj/
 [Oo]ut/
+[Pp]ublish/
 [Ll]og/
 [Ll]ogs/
 
@@ -19,19 +20,18 @@
 _ReSharper*/
 
 ## Visual Studio Code
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+.vscode/
 *.code-workspace
 
 ## Test Results & Diagnostics
 [Tt]est[Rr]esult*/
 TestResults/
+**/TestResults/
 *.trx
 *.coverage
 *.coveragexml
+coverage/
+**/coverage/
 temp_diag/
 calibration/temp_diag/
 
@@ -39,6 +39,102 @@ calibration/temp_diag/
 ERROR/
 ERROR
 calibration/
+!/src/OpenIMG.Application/Calibration/
+!/src/OpenIMG.Application/Calibration/**
+
+## Build, packaging, and local engineering artifacts
+/artifacts/
+/scratch/
+/installer/
+/models/
+/src/OpenIMG.App/Assets/
+/TestResults/
+/coverage/
+/PUBLIC_SNAPSHOT_ALLOWLIST.txt
+/PUBLIC_SNAPSHOT_DENYLIST.txt
+/PUBLIC_SNAPSHOT_FILE_CLASSIFICATION.csv
+/PUBLIC_SNAPSHOT_PREPARATION_REPORT.md
+/PUBLIC_SNAPSHOT_PROPOSED_TREE.md
+/PUBLIC_SNAPSHOT_REMEDIATION_REPORT.md
+/PUBLIC_TECHNICAL_DEBT.md
+/NEW_PUBLIC_REPOSITORY_PLAN.md
+/SECURITY_PRE_GIT_AUDIT.md
+/REPOSITORY_HYGIENE.md
+/rules/
+
+## Generated packages and installers (source builds only)
+*.exe
+*.dll
+*.pdb
+*.msi
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.zip
+*.7z
+*.rar
+*.nupkg
+*.snupkg
+
+## Disposable engineering reports and packaging plans
+/GPT_*.md
+/CLEAN_ROOM_ACCEPTANCE_PLAN.md
+/SECOND_PC_SAFE_RESET_PLAN.md
+/LICENSE_DECISION_REQUIRED.md
+/docs/GPT_LIVE_*.md
+/docs/GPT_GENERATION_WAIT_FIX.md
+/design-qa.md
+
+## Local tool caches and browser recordings
+node_modules/
+__pycache__/
+.pytest_cache/
+.venv/
+playwright-report/
+test-results/
+*.har
+**/storage-state*.json
+
+## Runtime state and private user data
+**/settings.json
+*.db
+*.db-*
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+*.log.*
+*.tmp
+*.temp
+*.bak
+/cache/
+/temp/
+/tmp/
+/logs/
+/output/
+/outputs/
+/downloads/
+/screenshots/
+/diagnostics/
+/operations/
+/crashdumps/
+*.dmp
+*.stackdump
+
+## Authenticated browser profiles and provider session state
+**/WebView2Profile*/
+**/WebView2UserData*/
+**/WebView2UserData/
+**/webview2-user-data/
+**/browser-profile/
+**/BrowserProfile/
+**/User Data/
+**/GPUCache/
+**/Code Cache/
+**/Service Worker/CacheStorage/
 
 ## OS files
 Thumbs.db
@@ -56,3 +152,9 @@ $RECYCLE.BIN/
 .env.*
 *.local
 appsettings*.local.json
+.secrets/
+secrets/
+*.pem
+*.p12
+*.pfx
+*.key

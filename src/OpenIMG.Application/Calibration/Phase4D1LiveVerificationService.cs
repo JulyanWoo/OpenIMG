@@ -55,12 +55,13 @@ public class Phase4D1LiveVerificationService
     public async Task<Phase4D1LiveSummary> ExecuteVerificationAsync(
         string repoRoot,
         Action<string>? statusCallback = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? artifactOutputRoot = null)
     {
         statusCallback?.Invoke("[Phase 4D.1] Starting Live Conditional Routing Verification across 3 cases...");
         _logger.LogInformation("Starting Phase 4D.1 Live Conditional Routing Verification in {RepoRoot}", repoRoot);
 
-        var baseOutputDir = Path.Combine(repoRoot, "calibration", "phase4d-live");
+        var baseOutputDir = artifactOutputRoot ?? Path.Combine(repoRoot, "calibration", "phase4d-live");
         var caseLowRiskDir = Path.Combine(baseOutputDir, "case_low_risk");
         var caseNeedsReviewDir = Path.Combine(baseOutputDir, "case_needs_review");
         var caseRejectedDir = Path.Combine(baseOutputDir, "case_rejected");

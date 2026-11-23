@@ -15,6 +15,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4C3HardwareAndColorTests
 {
     // =========================================================================

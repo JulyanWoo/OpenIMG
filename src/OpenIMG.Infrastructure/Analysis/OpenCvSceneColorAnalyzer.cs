@@ -1,12 +1,8 @@
 using OpenCvSharp;
+using OpenIMG.Application.Abstractions.Analysis;
 using OpenIMG.Core.Models;
 
 namespace OpenIMG.Infrastructure.Analysis;
-
-public interface ISceneColorAnalyzer
-{
-    List<SceneColorReference> ExtractSceneColorReferences(Mat image, NormalizedRectangle? furnitureBounds = null);
-}
 
 public class OpenCvSceneColorAnalyzer : ISceneColorAnalyzer
 {

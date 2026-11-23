@@ -7,6 +7,8 @@ namespace OpenIMG.Application.Analysis;
 
 public class LocalToFurnitureAnalysisAdapter : ILocalToFurnitureAnalysisAdapter
 {
+    private readonly ILocalContractConflictDetector _conflictDetector;
+
     private static readonly HashSet<string> FurnitureClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "chair", "couch", "sofa", "bed", "dining table", "desk", "wardrobe", "cabinet"
@@ -26,6 +28,16 @@ public class LocalToFurnitureAnalysisAdapter : ILocalToFurnitureAnalysisAdapter
         "rag", "cloth", "towel", "tool", "sponge", "debris", "can", "pan", "pot"
     };
 
+    public LocalToFurnitureAnalysisAdapter()
+        : this(new LocalContractConflictDetector())
+    {
+    }
+
+    public LocalToFurnitureAnalysisAdapter(ILocalContractConflictDetector conflictDetector)
+    {
+        _conflictDetector = conflictDetector ?? throw new ArgumentNullException(nameof(conflictDetector));
+    }
+
     public FurnitureAnalysis Adapt(LocalFurnitureContract localContract)
     {
         ArgumentNullException.ThrowIfNull(localContract);
@@ -36,7 +48,7 @@ public class LocalToFurnitureAnalysisAdapter : ILocalToFurnitureAnalysisAdapter
         // compiling raw observations into strict instructions.
         if (localContract.AuthorityRecords.Count == 0)
         {
-            var authority = new LocalContractConflictDetector().DetectAndResolveConflicts(localContract);
+            var authority = _conflictDetector.DetectAndResolveConflicts(localContract);
             localContract = localContract with
             {
                 FurnitureEnvelopeAuthority = authority.EnvelopeAuthority,

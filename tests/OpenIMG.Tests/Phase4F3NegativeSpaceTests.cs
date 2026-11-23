@@ -8,6 +8,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4F3NegativeSpaceTests
 {
     private static (Mat orig, Mat rest, Mat origGray, Mat restGray, Mat origCoarse, Mat restCoarse, Mat unexpCoarse, Mat origMed, Mat restMed, Mat unexpMed)

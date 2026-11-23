@@ -17,6 +17,7 @@ using Xunit;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Calibration)]
 public class Phase4C4RevalidationRunnerTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -24,24 +25,30 @@ public class Phase4C4RevalidationRunnerTests
     [Fact]
     public async Task RunPhase4C4RevalidationMatrix()
     {
-        var sourcePath = @"E:\IMAGENES TEST\20170521_151003.jpg";
-        var candA_4C3 = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c3\live\CAL01\candidate_A\candidate_A_local_hardened.png";
-        var candB_4C3 = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c3\live\CAL01\candidate_B\candidate_B_gemini_hardened.png";
-        var candA_4C2 = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c2\live\CAL01\candidate_A\candidate_A_local_hardened.png";
-        var candB_4C2 = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c2\live\CAL01\candidate_B\candidate_B_gemini_hardened.png";
+        var repoRoot = TestArtifactWorkspace.FindRepoRoot();
+        var calRoot = Path.Combine(repoRoot, "calibration");
+        var manifestPath = Path.Combine(calRoot, "phase3", "calibration_manifest.json");
+        var manifest = File.Exists(manifestPath)
+            ? JsonSerializer.Deserialize<List<CalibrationManifestItem>>(await File.ReadAllTextAsync(manifestPath))
+            : null;
+        var sourcePath = manifest?.FirstOrDefault(item => item.CalibrationId == "CAL01")?.SourcePath;
+        var candA_4C3 = Path.Combine(calRoot, "phase4c3", "live", "CAL01", "candidate_A", "candidate_A_local_hardened.png");
+        var candB_4C3 = Path.Combine(calRoot, "phase4c3", "live", "CAL01", "candidate_B", "candidate_B_gemini_hardened.png");
+        var candA_4C2 = Path.Combine(calRoot, "phase4c2", "live", "CAL01", "candidate_A", "candidate_A_local_hardened.png");
+        var candB_4C2 = Path.Combine(calRoot, "phase4c2", "live", "CAL01", "candidate_B", "candidate_B_gemini_hardened.png");
 
-        if (!File.Exists(sourcePath) || !File.Exists(candA_4C3) || !File.Exists(candB_4C3))
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath) || !File.Exists(candA_4C3) || !File.Exists(candB_4C3))
         {
             return; // Skip if test image or artifacts are not present
         }
 
-        var outDir = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c4";
+        var outDir = TestArtifactWorkspace.Create("phase4c4-revalidation");
         Directory.CreateDirectory(outDir);
 
         using var sourceMat = Cv2.ImRead(sourcePath);
 
         // 1. Prepare Local Analysis for Candidate A and historical regression candidates
-        var localAnalysisJsonPath = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c3\live\CAL01\candidate_A\local_analysis.json";
+        var localAnalysisJsonPath = Path.Combine(calRoot, "phase4c3", "live", "CAL01", "candidate_A", "local_analysis.json");
         var json = await File.ReadAllTextAsync(localAnalysisJsonPath);
         var localContract = JsonSerializer.Deserialize<LocalFurnitureContract>(json, JsonOptions)!;
 
@@ -75,7 +82,7 @@ public class Phase4C4RevalidationRunnerTests
         analysisA.HardwareAbsenceConstraints = new List<HardwareAbsenceConstraint> { strutAbsenceConstraint };
 
         // 2. Prepare Gemini Analysis for Candidate B
-        var geminiRawPath = @"D:\IdeaProjects\PERSONAL\OpenIMG\calibration\phase4c3\live\CAL01\candidate_B\gemini_analysis_raw.txt";
+        var geminiRawPath = Path.Combine(calRoot, "phase4c3", "live", "CAL01", "candidate_B", "gemini_analysis_raw.txt");
         FurnitureAnalysis analysisB;
         if (File.Exists(geminiRawPath))
         {

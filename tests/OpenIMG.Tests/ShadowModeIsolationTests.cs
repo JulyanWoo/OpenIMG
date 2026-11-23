@@ -12,16 +12,23 @@ using OpenIMG.Application.Configuration;
 using OpenIMG.Application.Orchestration;
 using OpenIMG.Application.Prompts;
 using OpenIMG.Application.Validation;
+using OpenIMG.Application.Restoration;
 using OpenIMG.Core.Entities;
 using OpenIMG.Core.Enums;
 using OpenIMG.Core.Models;
 
 namespace OpenIMG.Tests;
 
+[Trait("Category", TestCategories.Integration)]
 public class ShadowModeIsolationTests
 {
-    private class FakeAiProvider : IImageAiProvider
+[Trait("Category", TestCategories.Calibration)]
+    private class FakeAiProvider : IImageGenerationProvider
     {
+        public int GenerationCallCount { get; private set; }
+        public int RecoveryCallCount { get; private set; }
+        public Exception? RecoveryFailure { get; set; }
+        public string? LastPrompt { get; private set; }
         public FurnitureAnalysis BaselineAnalysis { get; set; } = new()
         {
             FurnitureType = "upper kitchen cabinet",
@@ -45,23 +52,6 @@ public class ShadowModeIsolationTests
             }
         };
 
-        public Task<GeminiCompatibilityReport> CheckCompatibilityAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GeminiCompatibilityReport
-            {
-                PageLoaded = true,
-                Authenticated = true,
-                ComposerFound = true,
-                AttachmentControlFound = true,
-                SendControlFound = true,
-                NewChatAvailable = true
-            });
-
-        public Task<(bool Success, string Response)> PerformHandshakeAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult((true, "OPENIMG_READY"));
-
-        public Task<FurnitureAnalysis> AnalyzeFurnitureImageAsync(string imagePath, string prompt, CancellationToken cancellationToken = default) =>
-            Task.FromResult(BaselineAnalysis);
-
         public Task<string> GenerateRestorationAsync(string imagePath, string restorationPrompt, string tempDownloadDirectory, CancellationToken cancellationToken = default)
         {
             Directory.CreateDirectory(tempDownloadDirectory);
@@ -72,6 +62,17 @@ public class ShadowModeIsolationTests
 
         public Task<string> GenerateRestorationScopedAsync(string imagePath, string restorationPrompt, string tempDownloadDirectory, GenerationOwnershipContext context, CancellationToken cancellationToken = default)
         {
+            if (context.OperationState == ProviderOperationState.NeedsRecovery)
+            {
+                RecoveryCallCount++;
+                if (RecoveryFailure is not null)
+                {
+                    context.ProviderFailureStage = RecoveryFailure is ProviderUsageLimitException ? "RateLimited" : "Download";
+                    throw RecoveryFailure;
+                }
+            }
+            else GenerationCallCount++;
+            LastPrompt = restorationPrompt;
             var opDir = Path.Combine(tempDownloadDirectory, context.GenerationOperationId);
             Directory.CreateDirectory(opDir);
             var dest = Path.Combine(opDir, "candidate.jpg");
@@ -87,10 +88,9 @@ public class ShadowModeIsolationTests
             return GenerateRestorationScopedAsync(imagePaths[0], restorationPrompt, tempDownloadDirectory, context, cancellationToken);
         }
 
-        public Task<GeminiValidationReport> ValidateRestorationAsync(string originalImagePath, string restoredImagePath, string validationPrompt, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GeminiValidationReport { Decision = "PASS", FurnitureDecision = "PASS", Notes = "Faithful baseline restoration" });
     }
 
+[Trait("Category", TestCategories.Calibration)]
     private class CorruptedLocalAnalysisEngine : ILocalAnalysisEngine
     {
         public Task<LocalFurnitureContract> AnalyzeAsync(string imagePath, CancellationToken cancellationToken = default)
@@ -127,6 +127,33 @@ public class ShadowModeIsolationTests
         }
     }
 
+    private sealed class ValidLocalAnalysisEngine : ILocalAnalysisEngine
+    {
+        public Task<LocalFurnitureContract> AnalyzeAsync(string imagePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalFurnitureContract
+            {
+                SourceFileName = Path.GetFileName(imagePath),
+                SourceSha256 = "A1B2C3D4E5F6",
+                AuthorityPolicyVersion = LocalContractConflictDetector.CurrentAuthorityPolicyVersion,
+                Status = LocalAnalysisStatus.Success,
+                FurnitureBounds = new NormalizedRectangle(0.1, 0.1, 0.8, 0.8),
+                FurnitureConfidence = 0.92,
+                FurnitureEnvelopeAuthority = ConstraintAuthority.Strict,
+                LocalConfidence = 0.90,
+                StructuralRegions =
+                [
+                    new LocalStructuralRegion
+                    {
+                        Id = "panel-main",
+                        Region = new NormalizedRectangle(0.12, 0.12, 0.76, 0.76),
+                        RegionType = StructuralRegionType.UnknownStructuralRegion,
+                        Confidence = 0.9
+                    }
+                ]
+            });
+    }
+
+[Trait("Category", TestCategories.Calibration)]
     private class FakeValidator : ILocalImageValidator
     {
         public FurnitureAnalysis? ReceivedAnalysis { get; private set; }
@@ -160,6 +187,7 @@ public class ShadowModeIsolationTests
         }
     }
 
+[Trait("Category", TestCategories.Calibration)]
     private class FakeFileService : IFileSystemService
     {
         public Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken = default) =>
@@ -195,14 +223,18 @@ public class ShadowModeIsolationTests
         }
     }
 
+[Trait("Category", TestCategories.Calibration)]
     private class FakeAssetRepository : IImageAssetRepository
     {
         private ProcessingJob? _job;
+        public IReadOnlyList<RestorationAttempt> ExistingAttempts { get; set; } = Array.Empty<RestorationAttempt>();
+        public ProcessingJob? ExistingJob { get => _job; set => _job = value; }
 
         public Task<ImageAsset?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<ImageAsset?>(null);
         public Task<ImageAsset?> GetByHashAsync(Guid projectId, string sha256Hash, CancellationToken cancellationToken = default) => Task.FromResult<ImageAsset?>(null);
         public Task<IReadOnlyList<ImageAsset>> GetByProjectIdAsync(Guid projectId, ImageProcessingStatus? statusFilter = null, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ImageAsset>>(new List<ImageAsset>());
+        public Task<int> ResetProjectProcessingStateAsync(Guid projectId, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<ImageAsset> AddAsync(ImageAsset asset, CancellationToken cancellationToken = default) => Task.FromResult(asset);
         public Task AddRangeAsync(IEnumerable<ImageAsset> assets, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UpdateAsync(ImageAsset asset, CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -228,13 +260,13 @@ public class ShadowModeIsolationTests
         public Task UpdateAttemptAsync(RestorationAttempt attempt, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<IReadOnlyList<RestorationAttempt>> GetAttemptsForJobAsync(Guid jobId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<RestorationAttempt>>(new List<RestorationAttempt>());
+            Task.FromResult(ExistingAttempts);
 
         public Task RemoveIncompleteAttemptsAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     [Fact]
-    public async Task CriticalShadowModeTest_CorruptedLocalAnalysis_DoesNotAffectRestorationPromptOrDecision()
+    public async Task UnusableLocalAnalysisStopsBeforeGptGenerationWithoutGeminiFallback()
     {
         // Setup temporary directories and image
         var tempDir = Path.Combine(Path.GetTempPath(), $"openimg_shadow_test_{Guid.NewGuid():N}");
@@ -251,9 +283,10 @@ public class ShadowModeIsolationTests
         {
             var options = new OpenImgOptions
             {
-                LocalAnalysisMode = LocalAnalysisMode.Shadow,
+                LocalAnalysisMode = LocalAnalysisMode.Preferred,
                 RestorationProfile = "Conservative",
-                MaxAutomaticAttempts = 1
+                MaxAutomaticAttempts = 1,
+                OperationsDirectory = Path.Combine(tempDir, "operations")
             };
 
             var aiProvider = new FakeAiProvider();
@@ -262,8 +295,6 @@ public class ShadowModeIsolationTests
             var assetRepo = new FakeAssetRepository();
             var decisionEngine = new ValidationDecisionEngine(options);
             var corruptedLocalEngine = new CorruptedLocalAnalysisEngine();
-            var comparator = new AnalysisComparator();
-
             var orchestrator = new ImageProcessingOrchestrator(
                 aiProvider,
                 validator,
@@ -273,8 +304,7 @@ public class ShadowModeIsolationTests
                 options,
                 NullLogger<ImageProcessingOrchestrator>.Instance,
                 retryPolicy: null,
-                localAnalysisEngine: corruptedLocalEngine,
-                analysisComparator: comparator);
+                localAnalysisEngine: corruptedLocalEngine);
 
             var project = new Project
             {
@@ -295,54 +325,219 @@ public class ShadowModeIsolationTests
                 Status = ImageProcessingStatus.Pending
             };
 
-            // 1. Compute expected Gemini baseline prompt
-            var expectedBaselinePrompt = PromptCompiler.BuildRestorationPrompt(
-                aiProvider.BaselineAnalysis,
-                attemptNumber: 1,
-                failureFeedback: null,
-                version: options.RestorationPromptVersion,
-                options: options);
-
-            // 2. Execute Orchestrator with Corrupted Local Analysis running in Shadow Mode
+            // Current product behavior is fail-closed: local analysis is the
+            // only source-side input and unusable evidence must stop GPT.
             var result = await orchestrator.ProcessAssetAsync(project, asset);
 
-            // 3. ASSERTIONS:
-            // A. Production decision is unaffected
-            Assert.True(result.Success, $"Decision={result.Decision}, Error={result.ErrorMessage}, Evidences={string.Join("; ", result.Evidences.Select(e => $"{e.Type}:{e.Passed}:{e.Message}"))}");
-            Assert.Equal(ValidationDecision.Accepted, result.Decision);
+            Assert.False(result.Success);
+            Assert.Equal(ValidationDecision.NeedsReview, result.Decision);
+            Assert.Equal(0, aiProvider.GenerationCallCount);
+            Assert.Null(validator.ReceivedAnalysis);
 
-            // B. Validator received the untouched Gemini analysis, NOT the corrupted local analysis
-            Assert.NotNull(validator.ReceivedAnalysis);
-            Assert.Equal("upper kitchen cabinet", validator.ReceivedAnalysis.FurnitureType);
-            Assert.Single(validator.ReceivedAnalysis.ProtectedRegions);
-            Assert.Equal(0.1, validator.ReceivedAnalysis.ProtectedRegions[0].X);
-
-            // C. The restoration prompt in the generated metadata sidecar or job attempts matches baseline
-            var sidecarPath = Path.Combine(project.OutputDirectory, "Metadata", "test_cabinet__openimg.json");
-            if (File.Exists(sidecarPath))
-            {
-                var sidecarJson = await File.ReadAllTextAsync(sidecarPath);
-                using var doc = JsonDocument.Parse(sidecarJson);
-                // Verify analysis inside sidecar is Gemini analysis
-                var sidecarAnalysisType = doc.RootElement.GetProperty("analysis").GetProperty("FurnitureType").GetString();
-                Assert.Equal("upper kitchen cabinet", sidecarAnalysisType);
-            }
-
-            // D. Local analysis was executed and persisted independently in metadata directory
             var localAnalysisPath = Path.Combine(project.OutputDirectory, "Metadata", "test_cabinet__local_analysis.json");
             Assert.True(File.Exists(localAnalysisPath));
             var localJson = await File.ReadAllTextAsync(localAnalysisPath);
             Assert.Contains("COMPLETELY_WRONG_HASH", localJson);
             Assert.Contains("alien_spaceship", localJson);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+    }
 
-            // E. Analysis comparison report was created comparing Gemini vs Corrupted Local
-            var comparisonPath = Path.Combine(project.OutputDirectory, "Metadata", "test_cabinet__analysis_comparison.json");
-            Assert.True(File.Exists(comparisonPath));
-            var compJson = await File.ReadAllTextAsync(comparisonPath);
-            var compReport = JsonSerializer.Deserialize<AnalysisComparisonReport>(compJson);
-            Assert.NotNull(compReport);
-            // Corrupted local data correctly triggers simulated fallback in comparison
-            Assert.True(compReport.GeminiFallbackWouldHaveBeenRequired);
+    [Theory]
+    [InlineData(null)]
+    [InlineData(LocalAnalysisStatus.ModelUnavailable)]
+    [InlineData(LocalAnalysisStatus.Failed)]
+    public async Task SingleViewOrchestratorUsesLocalContractAndConfiguredGptGenerationProvider(LocalAnalysisStatus? cachedStatus)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"openimg_gpt_product_flow_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var sourceImagePath = Path.Combine(tempDir, "single-view.jpg");
+        using (var mat = new Mat(200, 200, MatType.CV_8UC3, new Scalar(180, 180, 180)))
+            mat.SaveImage(sourceImagePath);
+
+        try
+        {
+            var options = new OpenImgOptions { LocalAnalysisMode = LocalAnalysisMode.Preferred, MaxAutomaticAttempts = 1, OperationsDirectory = Path.Combine(tempDir, "operations") };
+            var gptProvider = new FakeAiProvider();
+            var validator = new FakeValidator();
+            var assetRepository = new FakeAssetRepository();
+            var orchestrator = new ImageProcessingOrchestrator(
+                gptProvider,
+                validator,
+                new FakeFileService(),
+                assetRepository,
+                new ValidationDecisionEngine(options),
+                options,
+                NullLogger<ImageProcessingOrchestrator>.Instance,
+                localAnalysisEngine: new ValidLocalAnalysisEngine());
+            var project = new Project
+            {
+                Id = Guid.NewGuid(),
+                Name = "SingleViewProductFlow",
+                OutputDirectory = Path.Combine(tempDir, "output")
+            };
+            var asset = new ImageAsset
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                OriginalFileName = Path.GetFileName(sourceImagePath),
+                OriginalFilePath = sourceImagePath,
+                Sha256Hash = "A1B2C3D4E5F6",
+                Width = 200,
+                Height = 200,
+                Status = ImageProcessingStatus.Pending
+            };
+
+            if (cachedStatus.HasValue)
+                assetRepository.ExistingJob = new ProcessingJob
+                {
+                    ImageAssetId = asset.Id,
+                    LocalFurnitureContractJson = JsonSerializer.Serialize(new LocalFurnitureContract
+                    {
+                        SourceSha256 = "A1B2C3D4E5F6",
+                        AuthorityPolicyVersion = LocalContractConflictDetector.CurrentAuthorityPolicyVersion,
+                        Status = cachedStatus.Value
+                    })
+                };
+
+            var result = await orchestrator.ProcessAssetAsync(project, asset);
+
+            Assert.Equal(1, gptProvider.GenerationCallCount);
+            Assert.NotNull(gptProvider.LastPrompt);
+            Assert.Contains("source", gptProvider.LastPrompt, StringComparison.OrdinalIgnoreCase);
+            Assert.NotNull(validator.ReceivedAnalysis);
+            Assert.NotEqual(ValidationDecision.Rejected, result.Decision);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Timeout")]
+    [InlineData("RateLimited")]
+    public async Task RetryingRecoverableOperationReusesAttemptRunsBarrier3AndPersistsCandidate(string? firstFailure)
+    {
+        var root = TestArtifactWorkspace.Create("orchestrator-download-recovery");
+        try
+        {
+            var source = Path.Combine(root, "source.png");
+            using (var mat = new Mat(200, 200, MatType.CV_8UC3, new Scalar(180, 180, 180))) mat.SaveImage(source);
+            var asset = new ImageAsset { OriginalFilePath = source, OriginalFileName = "source.png", Sha256Hash = "A1B2C3D4E5F6", Status = ImageProcessingStatus.Pending };
+            var job = new ProcessingJob { ImageAssetId = asset.Id, AttemptCount = 1 };
+            var context = new GenerationOwnershipContext
+            {
+                GenerationOperationId = "existing-operation-123", AssetId = asset.Id.ToString(), ExpectedSourceSha256 = asset.Sha256Hash,
+                ConversationPathAfterSubmit = "/c/existing-conversation", BaselineAssistantResponseCount = 0
+            };
+            var attempt = new RestorationAttempt
+            {
+                ProcessingJobId = job.Id, AttemptNumber = 1, ProviderOperationId = context.GenerationOperationId,
+                ProviderOperationState = ProviderOperationState.NeedsRecovery, RestorationPrompt = "Restore source",
+                CompletedAt = DateTimeOffset.UtcNow, RawResponse = GenerationRecoveryCheckpoint.Capture(context, "Restore source")
+            };
+            var repository = new FakeAssetRepository { ExistingJob = job, ExistingAttempts = [attempt] };
+            var provider = new FakeAiProvider();
+            var validator = new FakeValidator();
+            var options = new OpenImgOptions { LocalAnalysisMode = LocalAnalysisMode.Preferred, MaxAutomaticAttempts = 1, OperationsDirectory = Path.Combine(root, "operations") };
+            var orchestrator = new ImageProcessingOrchestrator(provider, validator, new FakeFileService(), repository,
+                new ValidationDecisionEngine(options), options, NullLogger<ImageProcessingOrchestrator>.Instance,
+                localAnalysisEngine: new ValidLocalAnalysisEngine());
+
+            if (firstFailure is not null)
+            {
+                provider.RecoveryFailure = firstFailure == "RateLimited"
+                    ? new ProviderUsageLimitException("Provider limit during recovery")
+                    : new TimeoutException("Owned download did not complete");
+                var stopped = await orchestrator.ProcessAssetAsync(new Project { OutputDirectory = Path.Combine(root, "output") }, asset);
+                Assert.True(stopped.QueuePauseRequested);
+                Assert.Equal(ProviderOperationState.NeedsRecovery, attempt.ProviderOperationState);
+                Assert.NotNull(GenerationRecoveryCheckpoint.Restore(attempt, asset, asset.Sha256Hash));
+                Assert.Equal(0, provider.GenerationCallCount);
+                provider.RecoveryFailure = null;
+                asset.Status = ImageProcessingStatus.Pending;
+            }
+
+            var result = await orchestrator.ProcessAssetAsync(new Project { OutputDirectory = Path.Combine(root, "output") }, asset);
+
+            Assert.Equal(0, provider.GenerationCallCount);
+            Assert.Equal(firstFailure is null ? 1 : 2, provider.RecoveryCallCount);
+            Assert.Equal(1, result.AttemptNumber);
+            Assert.NotNull(validator.ReceivedAnalysis);
+            Assert.True(File.Exists(result.OutputPath));
+            Assert.Equal(ProviderOperationState.Finalized, attempt.ProviderOperationState);
+            Assert.Equal(context.GenerationOperationId, attempt.ProviderOperationId);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(ProviderOperationState.GenerationSubmitted, false)]
+    [InlineData(ProviderOperationState.NeedsRecovery, true)]
+    public async Task SubmittedOperationAfterRestartRoutesToRecoveryWithoutGeneratingAgain(
+        ProviderOperationState operationState,
+        bool completedBeforeCrash)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"openimg_recovery_guard_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var sourceImagePath = Path.Combine(tempDir, "source.png");
+        using (var mat = new Mat(64, 64, MatType.CV_8UC3, new Scalar(180, 180, 180)))
+            mat.SaveImage(sourceImagePath);
+
+        try
+        {
+            var options = new OpenImgOptions { LocalAnalysisMode = LocalAnalysisMode.Preferred, MaxAutomaticAttempts = 1, OperationsDirectory = Path.Combine(tempDir, "operations") };
+            var existingJob = new ProcessingJob { Id = Guid.NewGuid(), ImageAssetId = Guid.NewGuid(), AttemptCount = 1 };
+            var existingAttempt = new RestorationAttempt
+            {
+                ProcessingJobId = existingJob.Id,
+                AttemptNumber = 1,
+                ProviderOperationId = "gpt-op-may-exist",
+                ProviderOperationState = operationState,
+                CompletedAt = completedBeforeCrash ? DateTimeOffset.UtcNow : null
+            };
+            var repository = new FakeAssetRepository
+            {
+                ExistingJob = existingJob,
+                ExistingAttempts = [existingAttempt]
+            };
+            var provider = new FakeAiProvider();
+            var orchestrator = new ImageProcessingOrchestrator(
+                provider,
+                new FakeValidator(),
+                new FakeFileService(),
+                repository,
+                new ValidationDecisionEngine(options),
+                options,
+                NullLogger<ImageProcessingOrchestrator>.Instance);
+            var project = new Project { Id = Guid.NewGuid(), OutputDirectory = Path.Combine(tempDir, "output") };
+            var asset = new ImageAsset
+            {
+                Id = existingJob.ImageAssetId,
+                ProjectId = project.Id,
+                OriginalFileName = Path.GetFileName(sourceImagePath),
+                OriginalFilePath = sourceImagePath,
+                Sha256Hash = "A1B2C3D4E5F6",
+                Status = ImageProcessingStatus.Restoring
+            };
+
+            var result = await orchestrator.ProcessAssetAsync(project, asset);
+
+            Assert.Equal(ValidationDecision.NeedsReview, result.Decision);
+            Assert.Equal(RestorationFailureReason.OperationRecoveryRequired, result.FailureReason);
+            Assert.Equal(0, provider.GenerationCallCount);
+            Assert.Equal(ProviderOperationState.NeedsRecovery, existingAttempt.ProviderOperationState);
         }
         finally
         {
