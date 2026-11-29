@@ -5,13 +5,13 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64" />
-  <img src="https://img.shields.io/badge/.NET-10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white" alt=".NET 10" />
+  <img src="https://img.shields.io/badge/Rust-2024-93450A?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/Distribution-Source_build-475569?style=for-the-badge" alt="Build from source" />
 </p>
 
-OpenIMG is a WPF desktop application for improving furniture photographs while preserving the physical structure shown in the original image. It combines local analysis, GPT-assisted restoration, automated validation, and human review before export.
+OpenIMG is a Rust desktop application for improving furniture photographs while preserving the physical structure shown in the original image. It combines local analysis, GPT-assisted restoration, and a side-by-side comparison.
 
-Build and run from source using the commands below. Installers, update patches and generated packages are not part of the repository. The corrected GPT image flow was confirmed in a human live test; see [GPT automation](docs/GPT_AUTOMATION.md) for its behavior and verification limits.
+The Windows build ships as a portable application. The restoration flow registers each received image and can save a copy to a configured output folder.
 
 ## Workflow
 
@@ -22,55 +22,37 @@ Verify the original and analyze locally
         ↓
 Restore with GPT
         ↓
-Validate with Barrier 3
+Receive and save the result
         ↓
-Review the original and result
-        ↓
-Export explicitly
+Compare with the original and retry if desired
 ```
 
 ## Key features
 
 - **GPT restoration:** uses the GPT web interface in WebView2 with a session authenticated by the user.
 - **Local analysis:** prepares image and furniture evidence for the restoration workflow.
-- **Independent validation:** Barrier 3 classifies each result as `Accepted`, `NeedsReview`, or `Rejected`; this classification does not replace human judgment.
-- **Review and comparison:** lets you inspect the original alongside the restored candidate before deciding.
-- **Explicit export:** results are not automatically approved or exported. The original remains immutable.
-- **Optional result copies:** an explicitly configured folder can receive review copies without approving the result or changing the original.
+- **Diagnostics:** Barrier 3 remains available through `--validate` for engineering and calibration.
+- **Comparison:** see the original and the result together, and start a separate attempt when needed.
+- **Output:** save results manually or automatically to a chosen folder. OpenIMG preserves the original.
 - **Local data:** the database, settings, and authenticated browser profile are stored in the user's data directory.
-
-The optional local object detector is not included in this snapshot. The application can be built and started without that model; its absence does not replace or enable GPT restoration.
-
-## Requirements
-
-- Windows x64.
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) to build from source.
-- Microsoft Edge WebView2 Runtime to use the GPT web interface.
-- A ChatGPT account with access to the required features. Availability and usage limits depend on the account and service.
 
 ## Build and run
 
-From PowerShell at the repository root:
+Build on Windows x64 with Rust and a Windows linker. OpenIMG uses Microsoft Edge WebView2 Runtime for its browser workflow. Follow the [Windows packaging instructions](rust/README.md#paquete-local-para-windows-x64) to provision the pinned native DLLs and package the detector. Launch the packaged executable with `OpenIMG.exe --desktop`.
+
+Run the deterministic Rust tests from the repository root.
 
 ```powershell
-dotnet restore OpenIMG.slnx
-dotnet build OpenIMG.slnx --no-restore
-dotnet run --project .\src\OpenIMG.App\OpenIMG.App.csproj
+cargo test --locked --manifest-path rust/Cargo.toml
 ```
 
-To run the fast deterministic tests:
+For offline browser checks, run the packaged executable with `--draft-fixture`. To include the native OpenCV cardinality test, set `OPENIMG_OPENCV_DLL` to the pinned library and add `-- --include-ignored` to the test command. See [contributing](CONTRIBUTING.md).
 
-```powershell
-.\scripts\test-fast.ps1
-```
-
-The standard verification workflow does not run live GPT operations and does not require private photographs or calibration files. Read [CONTRIBUTING.md](CONTRIBUTING.md) before adding tests or data.
-
-For the eight offline native-browser generation regressions, run `./scripts/test-gpt-generation.ps1` on Windows with WebView2 Runtime. These cases never send a real prompt to ChatGPT.
+The [application review and integration plan](docs/REVISION_APLICACION_E_INTEGRACIONES.md) records the operational gaps and the entry points for Metadata Cleaner and Furniture Sorter.
 
 ## Data and privacy
 
-By default, OpenIMG stores settings, the database, logs, operations, and the WebView2 profile under `%LocalAppData%\OpenIMG`. Do not add personal or customer photographs, databases, logs, browser profiles, credentials, provider telemetry, or generated results to the repository.
+By default, OpenIMG stores settings, the database, logs, operations, and the WebView2 profile under `%LocalAppData%\OpenIMG-Rust`. Do not add personal or customer photographs, databases, logs, browser profiles, credentials, provider telemetry, or generated results to the repository.
 
 The GPT account is authenticated inside WebView2. The session is local to the user and must not be copied or shared. Before sending an image to GPT, make sure you are authorized to process it with an external service.
 
@@ -78,14 +60,12 @@ The GPT account is authenticated inside WebView2. The session is local to the us
 
 | Path | Contents |
 |---|---|
-| `src/OpenIMG.App` | WPF desktop application and web-provider automation |
-| `src/OpenIMG.Application` | Use cases, orchestration, policies, and validation |
-| `src/OpenIMG.Core` | Domain entities, contracts, and models |
-| `src/OpenIMG.Infrastructure` | Persistence and local analysis/processing |
-| `tests/OpenIMG.Tests` | Deterministic product tests |
-| `scripts` | Developer verification commands |
-| `eng` | Isolated browser automation verification tools |
-| `docs` | Current GPT workflow and troubleshooting guidance |
+| `rust/src` | Desktop application, restoration pipeline, WebView2 automation and persistence |
+| `rust/tests` | Image metric regressions and saved reference decisions |
+| `rust/package-windows.ps1` | Portable Windows packaging |
+| `models/detection` | Detector manifest and labels |
+| `docs` | Project documentation and historical workflow notes |
+
 
 ## License and distribution
 

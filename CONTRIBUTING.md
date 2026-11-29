@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Windows x64
-- .NET 10 SDK
+- Rust and a Windows linker
 - Microsoft Edge WebView2 Runtime for manual desktop/provider checks
 
 ## Verify changes
@@ -11,12 +11,12 @@
 Run the deterministic suite from the repository root:
 
 ```powershell
-.\scripts\test-fast.ps1
+cargo test --locked --manifest-path rust/Cargo.toml
 ```
 
-It runs only the public `Unit` and `Integration` test categories. `dotnet test OpenIMG.slnx` is also safe by default: calibration-only tests are not compiled into the default test project. Live GPT operations are not part of default verification. The live-GPT runner currently exits without doing work if no explicitly categorized live test exists.
+The default suite includes the saved Barrier 3 reference cases. For the native OpenCV test, set `OPENIMG_OPENCV_DLL` to the pinned library and append `-- --include-ignored` to the test command. Provision the DLLs using the [Windows packaging instructions](rust/README.md#paquete-local-para-windows-x64).
 
-For changes to submission, generation waiting, conversation binding or native downloads, also run `./scripts/test-gpt-generation.ps1`. Its eight WebView2 cases use local intercepted pages, synthetic images and isolated profiles; they do not use an authenticated account. See [GPT automation](docs/GPT_AUTOMATION.md).
+For browser automation changes, run the packaged executable with `--draft-fixture` and run it again without arguments to exercise download and recovery. These checks use local pages, synthetic images and isolated profiles.
 
 ## Data and privacy boundaries
 
