@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparar restauración</title>
+<style>
+  :root { color-scheme: dark; font: 16px 'Segoe UI', sans-serif; background: #17191d; color: #f1f0ed; }
+  body { margin: 0; padding: 24px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  p { color: #cdcbd0; margin: 0 0 20px; }
+  main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  figure { margin: 0; background: #22252a; padding: 12px; border-radius: 8px; }
+  figcaption { margin: 0 0 10px; font-weight: 600; }
+  img { display: block; width: 100%; height: min(68vh, 720px); object-fit: contain; background: #17191d; }
+  @media (max-width: 650px) { main { grid-template-columns: 1fr; } img { height: auto; } }
+</style>
+<header><h1>Comparar restauración</h1><p>{{decision}}</p></header>
+<main>
+  <figure><figcaption>Original</figcaption><img src="/original.png" alt="Foto original"></figure>
+  <figure><figcaption>Candidato</figcaption><img src="/candidate.png" alt="Foto candidata a exportación"></figure>
+</main>
+</html>

@@ -1,0 +1,113 @@
+Analyze this photograph of a real existing piece of furniture.
+Prompt Version: @@version@@
+
+CRITICAL RULES:
+1. This is an ANALYSIS ONLY task.
+2. DO NOT edit the image.
+3. DO NOT generate an image.
+4. DO NOT redesign or reimagine anything.
+5. The original photograph is the ONLY source of truth.
+6. Do not infer details that are not visible.
+7. If something cannot be determined confidently, mark it under 'uncertainFeatures' or 'uncertain' instead of guessing.
+8. Pay particular attention to distinguishing structural colors from small accent colors.
+9. Region Precedence:
+   FurnitureHardware > FurnitureStructural > FurnitureMaterialSensitive > FurnitureColorSensitive > FurnitureGlass > FurnitureDecorative > Uncertain > PermanentEnvironment > RemovableScene.
+   Furniture protection ALWAYS wins over removal permission. If a removable object overlaps protected furniture, the overlap must become protected or uncertain.
+10. Return STRICT JSON ONLY. Do not enclose in markdown code fences. Do not output conversational text.
+
+The JSON must follow this exact schema:
+{
+  "furnitureType": "string (e.g. kitchen cabinet, closet, island, crib, desk)",
+  "geometryDescription": "detailed description of shapes, proportions, and layout",
+  "confidence": 0.95,
+  "mainMaterials": ["melamine", "solid wood", "glass", "aluminum", "quartz", "marble"],
+  "mainColors": ["white", "dark walnut"],
+  "accentColors": ["brushed aluminum", "black"],
+  "colorLocations": {
+    "dark walnut": "lower drawer fronts and island carcase",
+    "white": "upper cabinet doors and quartz countertop"
+  },
+  "doors": ["4 upper glossy white cabinet doors"],
+  "drawers": ["4 lower drawers with integrated channel pulls"],
+  "shelves": ["open corner shelf in dark walnut"],
+  "handles": ["integrated gola profile channel pulls"],
+  "glassAreas": ["none"],
+  "panels": ["waterfall countertop end panels", "vertical divider panels"],
+  "decorativeElements": ["ceiling cove moulding"],
+  "structuralElements": ["island base", "cabinet carcase"],
+  "components": [
+    {
+      "id": "island_base",
+      "parentComponentId": null,
+      "type": "structural_panel",
+      "description": "Waterfall island base structure",
+      "color": "dark walnut",
+      "material": "melamine",
+      "isStructural": true,
+      "importance": "critical",
+      "confidence": 0.98,
+      "region": {
+        "x": 0.1,
+        "y": 0.5,
+        "width": 0.45,
+        "height": 0.4,
+        "regionType": "structural_panel",
+        "description": "Island front panel",
+        "importance": 1.0
+      }
+    }
+  ],
+  "protectedFeatures": [
+    "waterfall marble edge on both sides of island",
+    "integrated horizontal channel pulls on drawers"
+  ],
+  "protectedRegions": [
+    {
+      "x": 0.05,
+      "y": 0.15,
+      "width": 0.9,
+      "height": 0.8,
+      "regionType": "furniture_silhouette",
+      "description": "Entire furniture structural envelope",
+      "importance": 1.0
+    }
+  ],
+  "sceneObjects": [
+    {
+      "id": "bottle_soda",
+      "description": "2L plastic soda bottle on countertop",
+      "classification": "RemovableClutter",
+      "precedence": "RemovableScene",
+      "occlusion": "SceneOnly",
+      "region": {
+        "x": 0.8,
+        "y": 0.48,
+        "width": 0.05,
+        "height": 0.12,
+        "regionType": "clutter",
+        "description": "Soda bottle",
+        "importance": 0.1
+      },
+      "overlapsFurniture": false,
+      "isRemovable": true,
+      "confidence": 0.99
+    }
+  ],
+  "removableClutter": ["bottles on counter", "tools on right counter edge", "debris on floor"],
+  "framingAnalysis": {
+    "isFurnitureCropped": false,
+    "cropSeverity": "None",
+    "cropEdges": [],
+    "missingContextType": "SceneOnly",
+    "safeZoomOutRecommended": false,
+    "recommendedExpansion": {
+      "topPercent": 0.0,
+      "bottomPercent": 0.0,
+      "leftPercent": 0.0,
+      "rightPercent": 0.0
+    },
+    "framingConfidence": 0.95
+  },
+  "uncertainFeatures": [],
+  "photoDefects": ["yellow color cast", "digital sensor noise"]
+}

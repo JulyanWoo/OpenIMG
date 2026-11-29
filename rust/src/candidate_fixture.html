@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<main>
+  <article data-message-author-role="user"><p>Restore this fixture.</p><img src="/original.png" alt="Original"></article>
+  <article data-message-author-role="assistant" id="first">
+    <figure data-testid="generated-image-gallery">
+      <img id="first-image" alt="First generated image" onclick="openViewer('/candidate.png')">
+      <img src="/other.png" alt="Second generated image" onclick="openViewer('/other.png')">
+    </figure>
+    <button class="choice" onclick="choose(1)">Prefiero esta respuesta</button>
+  </article>
+  <article data-message-author-role="assistant" id="second">
+    <figure data-testid="generated-image-gallery"><img src="/other.png" alt="Alternative response"></figure>
+    <button class="choice" onclick="choose(2)">Prefiero esta respuesta</button>
+  </article>
+</main>
+<dialog>
+  <img alt="Restored preview">
+  <button onclick="download()">Download image</button>
+</dialog>
+<script>
+  function choose(number) {
+    window.selectedAnswer = number;
+    document.getElementById(number === 1 ? 'second' : 'first').remove();
+    document.querySelectorAll('.choice').forEach((button) => button.remove());
+    if (number === 1) {
+      setTimeout(() => document.getElementById('first-image').src = '/candidate.png', 1700);
+    }
+  }
+  function openViewer(path) {
+    window.selectedImage = path;
+    const dialog = document.querySelector('dialog');
+    dialog.querySelector('img').src = path;
+    dialog.showModal();
+  }
+  async function download() {
+    const response = await fetch(window.selectedImage);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = 'candidate.png';
+    document.body.append(link);
+    link.click();
+  }
+</script>

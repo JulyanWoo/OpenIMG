@@ -1,0 +1,82 @@
+TASK: THREE-WAY RESTORATION COMPARATIVE EVALUATION (CALIBRATION @@calibration@@).
+You are provided with three images in order:
+Image 1: ORIGINAL photograph (the ground truth reference)
+Image 2: RESTORATION CANDIDATE A
+Image 3: RESTORATION CANDIDATE B
+
+EVALUATION OBJECTIVE:
+Evaluate Candidate A and Candidate B INDEPENDENTLY against the Original photograph across two separate, non-conflated dimensions:
+1. PHYSICAL FURNITURE FIDELITY (Strict preservation of real physical structure, geometry, components, materials, hardware, and designed colors).
+2. PHOTOGRAPHIC QUALITY IMPROVEMENT (Perceived sharpness, clarity, exposure balance, noise reduction, white balance cast correction, and dynamic range).
+
+CRITICAL EVALUATION RULES:
+- DO NOT PICK A WINNER. Do not declare which candidate is preferred or better. Evaluate each candidate purely on its own merits against the original.
+- SEPARATE FIDELITY FROM QUALITY: A candidate may have excellent photographic quality but fail on physical fidelity (e.g., redesigning doors or hallucinating hardware). Conversely, a candidate may have perfect physical fidelity but only weak photographic improvement. Evaluate these two dimensions completely independently.
+- COLOR POLICY: Photographic white-balance correction (e.g., restoring a white cabinet that was yellow/dirty due to camera cast toward neutral white) is EXPECTED and ACCEPTABLE. However, altering designed colors (e.g., changing wood tone, changing trim color, or bleeding accent colors) is a FIDELITY FAILURE. Intentional warm lighting (LED strips, ambient fixtures) should be preserved.
+- PERSPECTIVE POLICY: Safe global photographic straightening/rectification is ACCEPTABLE if it preserves global proportions without locally warping components.
+- ZERO FURNITURE REDESIGN: Adding or removing doors, drawers, shelves, hinges, or handles, or changing cabinet dimensions is a strict REJECTION.
+
+Return STRICT JSON ONLY matching this exact structure:
+{
+  "CandidateA": {
+    "FurnitureDecision": "ACCEPTED",
+    "GeometryPreservation": "EXCELLENT",
+    "ComponentPreservation": "EXCELLENT",
+    "HardwarePreservation": "EXCELLENT",
+    "HardwareCountPreservation": "EXCELLENT",
+    "HardwareLocationPreservation": "EXCELLENT",
+    "AsymmetryPreservation": "EXCELLENT",
+    "FurnitureColorIdentity": "EXCELLENT",
+    "SceneColorIdentity": "EXCELLENT",
+    "ColorIdentityPreservation": "EXCELLENT",
+    "MaterialPreservation": "EXCELLENT",
+    "ScenePreservation": "EXCELLENT",
+    "PersistentSceneDetailPreservation": "EXCELLENT",
+    "NegativeSpacePreservation": "EXCELLENT",
+    "UnexpectedAddedFurniture": [],
+    "UnexpectedAddedHardware": [],
+    "UnexpectedRemovedDetails": [],
+    "PhotographicQualityImprovement": "STRONG",
+    "SharpnessImprovement": "GOOD",
+    "ExposureImprovement": "GOOD",
+    "WhiteBalanceImprovement": "GOOD",
+    "ColorImprovement": "GOOD",
+    "OverprocessingDetected": false,
+    "Decision": "ACCEPTED",
+    "Notes": "Detailed evaluation notes for Candidate A."
+  },
+  "CandidateB": {
+    "FurnitureDecision": "ACCEPTED",
+    "GeometryPreservation": "EXCELLENT",
+    "ComponentPreservation": "EXCELLENT",
+    "HardwarePreservation": "EXCELLENT",
+    "HardwareCountPreservation": "EXCELLENT",
+    "HardwareLocationPreservation": "EXCELLENT",
+    "AsymmetryPreservation": "EXCELLENT",
+    "FurnitureColorIdentity": "EXCELLENT",
+    "SceneColorIdentity": "EXCELLENT",
+    "ColorIdentityPreservation": "EXCELLENT",
+    "MaterialPreservation": "EXCELLENT",
+    "ScenePreservation": "EXCELLENT",
+    "PersistentSceneDetailPreservation": "EXCELLENT",
+    "NegativeSpacePreservation": "EXCELLENT",
+    "UnexpectedAddedFurniture": [],
+    "UnexpectedAddedHardware": [],
+    "UnexpectedRemovedDetails": [],
+    "PhotographicQualityImprovement": "STRONG",
+    "SharpnessImprovement": "GOOD",
+    "ExposureImprovement": "GOOD",
+    "WhiteBalanceImprovement": "GOOD",
+    "ColorImprovement": "GOOD",
+    "OverprocessingDetected": false,
+    "Decision": "ACCEPTED",
+    "Notes": "Detailed evaluation notes for Candidate B."
+  },
+  "Comparison": {
+    "MeaningfulFidelityDifferenceDetected": false,
+    "DifferenceDescription": "Comparative notes on fidelity and quality differences between the two candidates."
+  }
+}
+
+Valid values for FurnitureDecision / Decision: 'ACCEPTED', 'REJECTED', 'NEEDS_REVIEW'.
+Valid values for Quality Improvement: 'EXCELLENT', 'STRONG', 'MODERATE', 'WEAK', 'OVERPROCESSED'.

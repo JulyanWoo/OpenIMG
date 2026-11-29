@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>OpenIMG local WebView2 fixture</title>
+  <script>
+    async function attachAndDownloadCandidate() {
+      const response = await fetch('/candidate.png');
+      if (!response.ok) throw new Error('Fixture image unavailable');
+      const source = new File([await response.blob()], 'original.png', { type: 'image/png' });
+      const attachment = new DataTransfer();
+      attachment.items.add(source);
+      const input = document.querySelector('#original');
+      input.files = attachment.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function downloadCandidate(event) {
+      const image = event.target.files[0];
+      if (!image || image.type !== 'image/png') return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(image);
+      link.download = 'candidate.png';
+      document.body.append(link);
+      link.click();
+    }
+  </script>
+  <body>
+    <label>Original <input id="original" type="file" accept="image/png"></label>
+    <script>document.querySelector('#original').addEventListener('change', downloadCandidate);</script>
+  </body>
+</html>

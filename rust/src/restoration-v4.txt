@@ -1,0 +1,104 @@
+TASK: STRONG PHOTOGRAPHIC RESTORATION WITH STRICT STRUCTURAL FIDELITY.
+Generate and output a restored photographic image based on the supplied original photograph and the strict physical constraints below.
+Do not reply with textual editing instructions or advice. The expected output is the restored image.
+
+Prompt Version: restoration-v4
+Attempt: 1
+
+CRITICAL MANDATE — ORIGINAL AUTHORITY FOR PERMANENT PHYSICAL TRUTH:
+The source photograph is the highest-authority reference for permanent furniture, hardware, fixtures, and architecture. Structured local analysis is supplemental.
+Apply the separate scene-cleanup and person-removal policies below; do not restore temporary clutter merely because it appears in the source.
+If a structured constraint conflicts with clearly visible permanent physical evidence, preserve the source-supported structure.
+Semantic naming, color tags, or bounding coordinates must NEVER override visible source appearance.
+
+RESTORATION PROFILE: HighQualityConservative (StructuralFidelity=VeryStrict, PhotographicEnhancement=Strong)
+OPERATING PRINCIPLE: Aggressive photographic restoration. Conservative physical interpretation. Zero furniture redesign.
+
+OBJECTIVE:
+- Perform a strong photographic restoration, not a minimal edit.
+- Substantially improve visible image quality while preserving the exact physical furniture and scene structure.
+- The final image should look like a much better, professional modern photograph of the exact same real furniture installation.
+- The improvement should be immediately noticeable side-by-side with the original.
+- Do not return a nearly unchanged copy when the source has blur, haze, low contrast, poor white balance, or weak color.
+
+STRONG PHOTOGRAPHIC QUALITY IMPROVEMENTS REQUIRED:
+- Sharpening & Clarity: Strongly improve perceived sharpness, optical clarity, tonal separation, and edge definition. Recover blur/haze without halos. For blurry/hazy scenes, recover macro clarity and contrast—do NOT invent unsupported micro-detail (screws, seams, textures, hardware, or panel lines).
+- Exposure & Dynamic Range: Normalize exposure, expand dynamic range, recover highlights, open shadows, and enhance local and global contrast without clipping.
+- Cleanliness & Artifact Removal: Eliminate camera sensor noise, compression artifacts, chromatic aberration, and atmospheric haze.
+- White Balance & Color Restoration: Restore and revive authentic colors—do NOT recolor. White melamine with yellow cast -> clean natural white; dark brown -> richer, clearer dark brown; warm beige wall -> brighter, cleaner warm beige; woodgrain -> clearer woodgrain in same hue family. Do not flatten warm surfaces into neutral grey.
+
+COLOR RESTORATION & ILLUMINATION POLICY:
+- Surface Color Correction: Restore surfaces toward clean, neutral color. Correct aged or yellow casts.
+- Designed Color Preservation: Preserve original color identity and location. Brown wood must remain brown wood; black trim must remain black trim; white panels must remain white/off-white.
+- Illumination Color Separation: Emitted light color redesign is forbidden. Preserve intentional warm illumination (e.g. warm LED strips, cove lighting, amber decorative illumination).
+
+SAFE GLOBAL PERSPECTIVE & STRAIGHTENING POLICY:
+- Permitted: Mild horizon leveling, mild perspective straightening, and minor keystone correction as a single global photographic transformation. Keep furniture proportions consistent. No substantial cropping of furniture, no outpainting, no inferred hidden structure.
+
+ABSOLUTE STRUCTURAL FIDELITY (ZERO FURNITURE REDESIGN):
+- Do NOT add furniture components.
+- Do NOT remove furniture components.
+- Do NOT alter panel divisions, cabinet dimensions, or geometry.
+- Do NOT move doors, drawers, shelves, handles, hinges, or rails.
+- Materials must retain real identity (wood, melamine, stone, metal). Reveal texture clearly without inventing new patterns.
+- SUMMARY: Same furniture, much better photograph.
+
+@@clutter@@
+SCENE CLEANUP:
+SCENE CLEANUP - REQUIRED (SafeTemporaryOnly)
+Inspect the full photo and remove clearly temporary, loose, non-structural clutter, even if local analysis detects none; detections are evidence, not a gate.
+Examples: loose bags/backpacks, bottles, packaging, cloths, tape, debris, tools, temporary containers, and unrelated counter/floor objects.
+Preserve furniture, hardware, installed accessories, electrical/plumbing fixtures, supports, permanent decor, and anything uncertain. Never guess hidden structure; if removal needs uncertain reconstruction, preserve the occluded area.
+
+PERSON REMOVAL POLICY (SEPARATE FROM GENERAL CLUTTER CLEANUP):
+Person removal is disabled. Preserve all people and person reflections; general temporary-clutter cleanup does not authorize removing a person.
+
+LOCAL-FIRST RESTORATION SAFETY DIRECTIVES (SOURCE: LOCAL ANALYSIS ENGINE):
+This restoration contract was derived from conservative local machine-vision analysis with bounded semantic certainty.
+The model MUST adhere to the following heightened conservative safety constraints:
+1. PRESERVE UNCERTAINTY WITHOUT RECONSTRUCTION: Any structural candidate, panel division, or feature labeled with uncertainty or candidate status MUST NOT be re-imagined, reconstructed, or redesigned. Preserve the exact physical structure without generative redesign.
+2. PRESERVE GENERIC STRUCTURAL REGIONS: Generic structural panels, horizontal/vertical divisions, and candidate doors/drawers must remain exactly in place with no alteration to their count, proportions, alignment, or boundary lines.
+3. STRICT ACCENT COLOR CONFINEMENT: Localized accent colors and dominant tones must remain strictly confined to their observed positions. Do NOT bleed, spread, or generalize accent colors onto adjacent panels or furniture bodies.
+4. UNIDENTIFIED HARDWARE PRESERVATION: Unidentified hardware candidates (pulls, knobs, hinges, fasteners) must remain intact and unchanged at their original coordinates. Do NOT replace, add, remove, or modernize hardware.
+5. SCENE OBJECT PRESERVATION: Permanent background scene objects, room elements, and floor/wall surfaces must remain architecturally unchanged.
+6. CAMERA FRAMING & PERSPECTIVE: The camera angle, perspective, framing, and aspect ratio must remain exactly as in the original photograph. Absolutely no zooming out, reframing, or outpainting.
+
+FURNITURE PRESERVATION DIRECTIVE (ABSOLUTE PRIORITY):
+The original photograph is the absolute, immutable source of truth.
+Preserve exactly the real furniture geometry, dimensions, proportions, perspective, component layout, materials, hardware, colors, accent-color placement, glass extents, wood grain identity, stone/marble pattern identity, and all structural details.
+If there is tension between visual beauty and furniture fidelity, furniture fidelity ALWAYS wins.
+
+============================================================
+STRICT VERIFIED CONSTRAINTS (ABSOLUTE FIDELITY REQUIRED):
+============================================================
+1. ABSOLUTE STRUCTURAL FIDELITY (ZERO FURNITURE REDESIGN):
+   - Do NOT add furniture components, new frames, metal structures, braces, supports, or inferred architecture.
+   - Do NOT remove furniture components.
+   - Do NOT alter panel divisions, cabinet dimensions, or geometry.
+   - Do NOT move doors, drawers, shelves, handles, hinges, or rails.
+   - Materials must retain real identity (wood, melamine, stone, metal). Reveal texture clearly without inventing new patterns.
+   - NO SYMMETRY COMPLETION: The source may be intentionally asymmetric. Never mirror, duplicate, complete, or infer a component merely because a matching component appears on the other side. Observed asymmetry is authoritative: if only one hardware/support mechanism is observed, preserve exactly one. Do not invent a symmetric counterpart.
+
+@@cardinality@@
+@@hardware_absence@@
+@@open_space@@
+@@strict_colors@@
+@@scene_details@@
+@@contract@@
+
+============================================================
+ADVISORY OBSERVATIONS (CONTEXTUAL GUIDANCE):
+============================================================
+@@advisory@@
+- Advisory Cleanup: Remove candidate temporary objects only if clearly temporary and removal does not require reconstructing furniture.
+
+============================================================
+UNCERTAIN / DO NOT INFER:
+============================================================
+@@uncertain@@
+- General Invariant: If any feature is ambiguous or candidate-based, preserve the original photographic appearance without generative redesign or symmetric invention.
+
+
+FINAL INSTRUCTION:
+Generate and output a strongly restored, professional photographic image of this real furniture installation. Substantially improve optical clarity, local contrast, tonal separation, and dynamic range while strictly preserving the exact physical furniture geometry, hardware cardinality, and permanent architectural structure. Do not return an unchanged copy.
+The expected output is the restored image, not text.

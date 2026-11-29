@@ -1,0 +1,75 @@
+Analyze this photograph of a real existing piece of furniture.
+Prompt Version: @@version@@
+
+CRITICAL RULES:
+1. This is an ANALYSIS ONLY task.
+2. DO NOT edit the image.
+3. DO NOT generate an image.
+4. DO NOT redesign or reimagine anything.
+5. The original photograph is the ONLY source of truth.
+6. Do not infer details that are not visible.
+7. If something cannot be determined confidently, mark it under 'uncertainFeatures' instead of guessing.
+8. Pay particular attention to distinguishing structural colors from small accent colors.
+9. Return STRICT JSON ONLY. Do not enclose in markdown code fences. Do not output conversational text.
+
+The JSON must follow this exact schema:
+{
+  "furnitureType": "string (e.g. kitchen cabinet, closet, crib, desk)",
+  "geometryDescription": "detailed description of shapes, proportions, and layout",
+  "confidence": 0.95,
+  "mainMaterials": ["melamine", "solid wood", "glass", "aluminum"],
+  "mainColors": ["white", "light grey"],
+  "accentColors": ["blue", "chrome"],
+  "colorLocations": {
+    "white": "main structural panels, doors, and drawer fronts",
+    "blue": "small decorative accent strips on top trim only"
+  },
+  "doors": ["2 upper cabinet doors, melamine, white"],
+  "drawers": ["3 lower drawers, white faces, aluminum pulls"],
+  "shelves": ["open center shelf, white melamine"],
+  "handles": ["horizontal bar aluminum pulls on all doors and drawers"],
+  "glassAreas": ["none"],
+  "panels": ["left side structural panel, right side structural panel, top crown"],
+  "decorativeElements": ["blue accent trim stripe on upper moulding"],
+  "structuralElements": ["vertical dividing carcase panels, kickplate"],
+  "components": [
+    {
+      "id": "left_panel",
+      "parentComponentId": null,
+      "type": "structural_panel",
+      "description": "Left vertical outer cabinet panel",
+      "color": "white",
+      "material": "melamine",
+      "isStructural": true,
+      "importance": "critical",
+      "confidence": 0.98,
+      "region": {
+        "x": 0.05,
+        "y": 0.15,
+        "width": 0.08,
+        "height": 0.75,
+        "regionType": "structural_panel",
+        "description": "Left outer wall",
+        "importance": 1.0
+      }
+    }
+  ],
+  "protectedFeatures": [
+    "number of doors: exactly 2",
+    "number of drawers: exactly 3",
+    "blue color must be strictly confined to upper trim"
+  ],
+  "protectedRegions": [
+    {
+      "x": 0.0,
+      "y": 0.0,
+      "width": 1.0,
+      "height": 1.0,
+      "regionType": "overall",
+      "description": "entire furniture silhouette",
+      "importance": 1.0
+    }
+  ],
+  "uncertainFeatures": ["exact drawer slide mechanism not visible"],
+  "photoDefects": ["yellow color cast", "motion blur on lower corner", "digital noise"]
+}

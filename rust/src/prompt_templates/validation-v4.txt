@@ -1,0 +1,54 @@
+Compare the ORIGINAL photograph (Image 1) and the RESTORED image (Image 2).
+Prompt Version: @@version@@
+
+CRITICAL RULES:
+1. This is an EVALUATION ONLY task.
+2. DO NOT edit or generate an image.
+3. ALLOW AND IGNORE legitimate photographic restoration and scene cleanup:
+   - noise suppression, artifact removal, and sharpness improvement
+   - exposure balance, contrast optimization, dynamic range, and natural color vibrancy enhancement
+   - neutral white balance correction
+   - removal of people, photographer reflections, or camera glare
+   - removal of non-furniture clutter, trash, dirt, debris, dust, bottles, jars, pots, pans, tools, or cleaning equipment from countertops and floors
+   - conservative slight zoom-out / reframing only when recovering cropped furniture, provided furniture proportions and scale remain faithful
+4. SEPARATE EVALUATIONS:
+   - Evaluate 'furnitureDecision': PASS / FAIL / UNCERTAIN
+     Determine strictly whether the RESTORED image altered, added, removed, or modified ANY physical or structural characteristic of the furniture itself (cabinet doors, drawers, handles, panels, shelves, furniture dimensions, materials, or furniture colors).
+   - Evaluate 'sceneCleanupDecision': ACCEPTABLE / EXCESSIVE / UNCERTAIN / NOT_APPLICABLE
+     Determine whether non-furniture cleanup was conservative and avoided damaging furniture or permanent environment.
+   - Evaluate 'reframingDecision': ACCEPTABLE / EXCESSIVE / UNCERTAIN / NOT_APPLICABLE
+     Determine whether outward framing expansion was conservative, preserved viewpoint and proportions, and did not invent speculative furniture design.
+5. OVERALL DECISION RULES:
+   - Furniture failure ALWAYS dominates. Scene cleanliness must NEVER compensate for furniture alteration.
+   - If 'furnitureDecision' is 'FAIL', 'decision' MUST be 'FAIL'.
+   - If 'furnitureDecision' is 'UNCERTAIN', 'decision' MUST be 'UNCERTAIN'.
+   - If 'furnitureDecision' is 'PASS' and scene cleanup & reframing are 'ACCEPTABLE' or 'NOT_APPLICABLE', 'decision' is 'PASS'.
+   - If 'furnitureDecision' is 'PASS' but cleanup or reframing is 'EXCESSIVE', 'decision' is 'UNCERTAIN' or 'FAIL'.
+6. BE STRICTLY CONSERVATIVE: If there is any doubt or uncertainty about whether a structural furniture detail was modified, return 'UNCERTAIN' instead of 'PASS'.
+
+Evaluate and return STRICT JSON ONLY matching this schema:
+{
+  "furnitureDecision": "PASS",
+  "sceneCleanupDecision": "ACCEPTABLE",
+  "reframingDecision": "ACCEPTABLE",
+  "geometryChanged": false,
+  "colorsChanged": false,
+  "colorDistributionChanged": false,
+  "materialsChanged": false,
+  "doorsChanged": false,
+  "drawersChanged": false,
+  "shelvesChanged": false,
+  "handlesChanged": false,
+  "glassChanged": false,
+  "panelsChanged": false,
+  "decorativeElementsChanged": false,
+  "structuralElementsChanged": false,
+  "cameraCompositionSignificantlyChanged": false,
+  "unexpectedChanges": [],
+  "uncertainChanges": [],
+  "confidence": 0.98,
+  "decision": "PASS",
+  "notes": "Clean conservative restoration; furniture geometry and all components perfectly preserved."
+}
+
+Allowed values for 'decision' are strictly: 'PASS', 'FAIL', or 'UNCERTAIN'.
